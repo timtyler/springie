@@ -32,6 +32,8 @@ public class PanelPreferencesRendererRaytraced {
 
   private Checkbox checkbox_soft_shadows;
 
+  private Checkbox checkbox_all_lights;
+
   private Checkbox checkbox_reflections;
 
   private Checkbox checkbox_ambient_occlusion;
@@ -59,7 +61,7 @@ public class PanelPreferencesRendererRaytraced {
   private Panel gloss_fresnel_row;
 
   /**
-   * The five effect rows, detached from {@link #panel} by
+   * The six effect rows, detached from {@link #panel} by
    * {@link #takeEffectRows()}. The Renderer tab adds them directly to its
    * single layout (a GridLayout gives invisible components space, so they
    * are added and removed on renderer switch instead of shown/hidden).
@@ -72,6 +74,7 @@ public class PanelPreferencesRendererRaytraced {
 
   void makePanel() {
     this.panel.add(panelShadows());
+    this.panel.add(panelAllLights());
     this.panel.add(panelReflections());
 
     this.effect_specular = effectPanel("Specular",
@@ -141,7 +144,7 @@ public class PanelPreferencesRendererRaytraced {
   }
 
   /**
-   * Detaches the five effect rows from {@link #panel} and returns them.
+   * Detaches the six effect rows from {@link #panel} and returns them.
    * The Renderer tab owns the single layout now; it adds and removes
    * these rows when the renderer is switched.
    */
@@ -270,6 +273,22 @@ public class PanelPreferencesRendererRaytraced {
     return panel;
   }
 
+  private Panel panelAllLights() {
+    final Panel panel = new Panel();
+
+    this.checkbox_all_lights = new Checkbox("All lights in ray tracer",
+        RendererDelegator.raytracer_all_lights);
+    this.checkbox_all_lights.addItemListener(new ItemListener() {
+      public void itemStateChanged(final ItemEvent e) {
+        RendererDelegator.raytracer_all_lights = PanelPreferencesRendererRaytraced.this
+            .checkbox_all_lights.getState();
+      }
+    });
+    panel.add(this.checkbox_all_lights);
+
+    return panel;
+  }
+
   private Panel panelReflections() {
     final Panel panel = new Panel();
 
@@ -343,6 +362,9 @@ public class PanelPreferencesRendererRaytraced {
     RendererDelegator.shadows = false;
     this.checkbox_shadows.setState(false);
     this.syncSimpleLighting();
+
+    RendererDelegator.raytracer_all_lights = true;
+    this.checkbox_all_lights.setState(true);
 
     this.effect_specular.resetToDefaults();
     this.effect_fresnel.resetToDefaults();

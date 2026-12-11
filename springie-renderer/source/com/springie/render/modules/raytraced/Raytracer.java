@@ -179,6 +179,19 @@ final class Raytracer {
     return LightSource.lights.size();
   }
 
+  /**
+   * How many lights shade() uses (Tim, 2026-12-11): every light in
+   * LightSource.lights when the "All lights in ray tracer" setting is
+   * on, else the first four, the old hard-coded behaviour.
+   */
+  private static int effectiveLightCount() {
+    final int n_lights = lightCount();
+    if (!RendererDelegator.raytracer_all_lights && n_lights > 4) {
+      return 4;
+    }
+    return n_lights;
+  }
+
   private Raytracer() {
     // ...
   }
@@ -1573,11 +1586,12 @@ final class Raytracer {
         final double ncz = ((RTSphere) hit.primitive).cz;
         final int amb = ambientBase();
         // N lights (Tim, 2026-10-04): accumulate each light's contribution
-        // scaled by its color channels.
+        // scaled by its color channels. Capped at the first four when
+        // the "All lights in ray tracer" setting is off (Tim, 2026-12-11).
         double r_acc = 0.0;
         double g_acc = 0.0;
         double b_acc = 0.0;
-        final int n_lights = lightCount();
+        final int n_lights = effectiveLightCount();
         for (int li = 0; li < n_lights; li++) {
           final int pct = lightPct(li);
           if (pct <= 0) {
@@ -1647,115 +1661,54 @@ final class Raytracer {
         az = hit.nz;
         is_cylinder = false;
       }
-      final double r_factor;
-      final double g_factor;
-      final double b_factor;
-      final double w_factor;
+      // Per-light brightness (Tim, 2026-12-11): one factor per light
+      // in LightSource.lights, capped at the first four when the
+      // "All lights in ray tracer" setting is off.
+      final int n_lights = effectiveLightCount();
+      final double[] factor = new double[n_lights];
       if (is_cylinder) {
         // Cable/strut: per-light brightness from axis angle to the
         // light direction, with distance falloff.
-        double rlx = lightPx(0) - pcx;
-        double rly = lightPy(0) - pcy;
-        double rlz = lightPz(0) - pcz;
-        double rd = Math.sqrt(rlx * rlx + rly * rly + rlz * rlz);
-        double r_dot = (rlx * ax + rly * ay + rlz * az) / rd;
-        double r_fall = 1.0 / (1.0 + (rd / LIGHT_FALLOFF_K) * (rd / LIGHT_FALLOFF_K));
-        r_factor = Math.sqrt(Math.max(0.0, 1.0 - r_dot * r_dot))
-            * Math.min(1.0, r_fall * LIGHT_BRIGHTNESS * lightPct(0) / 100.0);
-        double glx = lightPx(1) - pcx;
-        double gly = lightPy(1) - pcy;
-        double glz = lightPz(1) - pcz;
-        double gd = Math.sqrt(glx * glx + gly * gly + glz * glz);
-        double g_dot = (glx * ax + gly * ay + glz * az) / gd;
-        double g_fall = 1.0 / (1.0 + (gd / LIGHT_FALLOFF_K) * (gd / LIGHT_FALLOFF_K));
-        g_factor = Math.sqrt(Math.max(0.0, 1.0 - g_dot * g_dot))
-            * Math.min(1.0, g_fall * LIGHT_BRIGHTNESS * lightPct(1) / 100.0);
-        double blx = lightPx(2) - pcx;
-        double bly = lightPy(2) - pcy;
-        double blz = lightPz(2) - pcz;
-        double bd = Math.sqrt(blx * blx + bly * bly + blz * blz);
-        double b_dot = (blx * ax + bly * ay + blz * az) / bd;
-        double b_fall = 1.0 / (1.0 + (bd / LIGHT_FALLOFF_K) * (bd / LIGHT_FALLOFF_K));
-        b_factor = Math.sqrt(Math.max(0.0, 1.0 - b_dot * b_dot))
-            * Math.min(1.0, b_fall * LIGHT_BRIGHTNESS * lightPct(2) / 100.0);
-        // White light (Tim, 2026-10-04): same as RGB, adds to all channels.
-        double wlx = lightPx(3) - pcx;
-        double wly = lightPy(3) - pcy;
-        double wlz = lightPz(3) - pcz;
-        double wd = Math.sqrt(wlx * wlx + wly * wly + wlz * wlz);
-        double w_dot = (wlx * ax + wly * ay + wlz * az) / wd;
-        double w_fall = 1.0 / (1.0 + (wd / LIGHT_FALLOFF_K) * (wd / LIGHT_FALLOFF_K));
-        w_factor = Math.sqrt(Math.max(0.0, 1.0 - w_dot * w_dot))
-            * Math.min(1.0, w_fall * LIGHT_BRIGHTNESS * lightPct(3) / 100.0);
+        for (int li = 0; li < n_lights; li++) {
+          final double ldx = lightPx(li) - pcx;
+          final double ldy = lightPy(li) - pcy;
+          final double ldz = lightPz(li) - pcz;
+          final double ld = Math.sqrt(ldx * ldx + ldy * ldy + ldz * ldz);
+          final double l_dot = (ldx * ax + ldy * ay + ldz * az) / ld;
+          final double l_fall = 1.0 / (1.0 + (ld / LIGHT_FALLOFF_K) * (ld / LIGHT_FALLOFF_K));
+          factor[li] = Math.sqrt(Math.max(0.0, 1.0 - l_dot * l_dot))
+              * Math.min(1.0, l_fall * LIGHT_BRIGHTNESS * lightPct(li) / 100.0);
+        }
       } else {
         // Face (triangle): geometric normal is constant; dot with each
         // light direction from the face center.
-        double rlx = lightPx(0) - pcx;
-        double rly = lightPy(0) - pcy;
-        double rlz = lightPz(0) - pcz;
-        double rd = Math.sqrt(rlx * rlx + rly * rly + rlz * rlz);
-        double r_fall = 1.0 / (1.0 + (rd / LIGHT_FALLOFF_K) * (rd / LIGHT_FALLOFF_K));
-        r_factor = Math.max(0.0, Math.min(1.0,
-            (ax * rlx + ay * rly + az * rlz) / rd))
-            * Math.min(1.0, r_fall * LIGHT_BRIGHTNESS * lightPct(0) / 100.0);
-        double glx = lightPx(1) - pcx;
-        double gly = lightPy(1) - pcy;
-        double glz = lightPz(1) - pcz;
-        double gd = Math.sqrt(glx * glx + gly * gly + glz * glz);
-        double g_fall = 1.0 / (1.0 + (gd / LIGHT_FALLOFF_K) * (gd / LIGHT_FALLOFF_K));
-        g_factor = Math.max(0.0, Math.min(1.0,
-            (ax * glx + ay * gly + az * glz) / gd))
-            * Math.min(1.0, g_fall * LIGHT_BRIGHTNESS * lightPct(1) / 100.0);
-        double blx = lightPx(2) - pcx;
-        double bly = lightPy(2) - pcy;
-        double blz = lightPz(2) - pcz;
-        double bd = Math.sqrt(blx * blx + bly * bly + blz * blz);
-        double b_fall = 1.0 / (1.0 + (bd / LIGHT_FALLOFF_K) * (bd / LIGHT_FALLOFF_K));
-        b_factor = Math.max(0.0, Math.min(1.0,
-            (ax * blx + ay * bly + az * blz) / bd))
-            * Math.min(1.0, b_fall * LIGHT_BRIGHTNESS * lightPct(2) / 100.0);
-        // White light (Tim, 2026-10-04): same as RGB, adds to all channels.
-        double wlx = lightPx(3) - pcx;
-        double wly = lightPy(3) - pcy;
-        double wlz = lightPz(3) - pcz;
-        double wd = Math.sqrt(wlx * wlx + wly * wly + wlz * wlz);
-        double w_fall = 1.0 / (1.0 + (wd / LIGHT_FALLOFF_K) * (wd / LIGHT_FALLOFF_K));
-        w_factor = Math.max(0.0, Math.min(1.0,
-            (ax * wlx + ay * wly + az * wlz) / wd))
-            * Math.min(1.0, w_fall * LIGHT_BRIGHTNESS * lightPct(3) / 100.0);
+        for (int li = 0; li < n_lights; li++) {
+          final double ldx = lightPx(li) - pcx;
+          final double ldy = lightPy(li) - pcy;
+          final double ldz = lightPz(li) - pcz;
+          final double ld = Math.sqrt(ldx * ldx + ldy * ldy + ldz * ldz);
+          final double l_fall = 1.0 / (1.0 + (ld / LIGHT_FALLOFF_K) * (ld / LIGHT_FALLOFF_K));
+          factor[li] = Math.max(0.0, Math.min(1.0,
+              (ax * ldx + ay * ldy + az * ldz) / ld))
+              * Math.min(1.0, l_fall * LIGHT_BRIGHTNESS * lightPct(li) / 100.0);
+        }
       }
       // Half-to-full brightness per channel.
       // Light colors (Tim, 2026-10-04): each light's factor is scaled
-      // by its color channels. Defaults give red->R, green->G,
-      // blue->B, white->all.
+      // by its color channels.
       final int amb2 = ambientBase();
-      final int rr2 = (lightColour(0) >> 16) & 0xFF;
-      final int rg2 = (lightColour(0) >> 8) & 0xFF;
-      final int rb2 = lightColour(0) & 0xFF;
-      final int gr2 = (lightColour(1) >> 16) & 0xFF;
-      final int gg2 = (lightColour(1) >> 8) & 0xFF;
-      final int gb2 = lightColour(1) & 0xFF;
-      final int br2 = (lightColour(2) >> 16) & 0xFF;
-      final int bg2 = (lightColour(2) >> 8) & 0xFF;
-      final int bb2 = lightColour(2) & 0xFF;
-      final int wr2 = (lightColour(3) >> 16) & 0xFF;
-      final int wg2 = (lightColour(3) >> 8) & 0xFF;
-      final int wb2 = lightColour(3) & 0xFF;
-      final int r_scaled = Math.min(255, amb2
-          + (int) (159.0 * r_factor * rr2 / 255)
-          + (int) (159.0 * g_factor * gr2 / 255)
-          + (int) (159.0 * b_factor * br2 / 255)
-          + (int) (159.0 * w_factor * wr2 / 255));
-      final int g_scaled = Math.min(255, amb2
-          + (int) (159.0 * r_factor * rg2 / 255)
-          + (int) (159.0 * g_factor * gg2 / 255)
-          + (int) (159.0 * b_factor * bg2 / 255)
-          + (int) (159.0 * w_factor * wg2 / 255));
-      final int b_scaled = Math.min(255, amb2
-          + (int) (159.0 * r_factor * rb2 / 255)
-          + (int) (159.0 * g_factor * gb2 / 255)
-          + (int) (159.0 * b_factor * bb2 / 255)
-          + (int) (159.0 * w_factor * wb2 / 255));
+      int r_sum = amb2;
+      int g_sum = amb2;
+      int b_sum = amb2;
+      for (int li = 0; li < n_lights; li++) {
+        final int col = lightColour(li);
+        r_sum += (int) (159.0 * factor[li] * ((col >> 16) & 0xFF) / 255);
+        g_sum += (int) (159.0 * factor[li] * ((col >> 8) & 0xFF) / 255);
+        b_sum += (int) (159.0 * factor[li] * (col & 0xFF) / 255);
+      }
+      final int r_scaled = Math.min(255, r_sum);
+      final int g_scaled = Math.min(255, g_sum);
+      final int b_scaled = Math.min(255, b_sum);
       final int r = (fogged >> 16) & 0xFF;
       final int g = (fogged >> 8) & 0xFF;
       final int b = fogged & 0xFF;
@@ -1770,80 +1723,47 @@ final class Raytracer {
     final double px = ray.ox + ray.dx * hit.t;
     final double py = ray.oy + ray.dy * hit.t;
     final double pz_light = ray.oz + ray.dz * hit.t;
-    // Red light.
-    final double rlx = lightPx(0) - px;
-    final double rly = lightPy(0) - py;
-    final double rlz = lightPz(0) - pz_light;
-    final double rd = Math.sqrt(rlx * rlx + rly * rly + rlz * rlz);
-    double r_dot = (hit.nx * rlx + hit.ny * rly + hit.nz * rlz) / rd;
-    if (r_dot < 0.0) {
-      r_dot = -r_dot;
+    // Per-light direction, distance, dot and falloff (Tim, 2026-12-11):
+    // one entry per light in LightSource.lights, capped at the first
+    // four when the "All lights in ray tracer" setting is off.
+    final int n_lights = effectiveLightCount();
+    final double[] light_x = new double[n_lights];
+    final double[] light_y = new double[n_lights];
+    final double[] light_z = new double[n_lights];
+    final double[] light_dist = new double[n_lights];
+    final double[] light_dot = new double[n_lights];
+    final double[] light_fall = new double[n_lights];
+    final double[] light_shadow = new double[n_lights];
+    for (int li = 0; li < n_lights; li++) {
+      final double lx = lightPx(li) - px;
+      final double ly = lightPy(li) - py;
+      final double lz = lightPz(li) - pz_light;
+      final double ld = Math.sqrt(lx * lx + ly * ly + lz * lz);
+      double dot = (hit.nx * lx + hit.ny * ly + hit.nz * lz) / ld;
+      if (dot < 0.0) {
+        dot = -dot;
+      }
+      if (dot > 1.0) {
+        dot = 1.0;
+      }
+      light_x[li] = lx;
+      light_y[li] = ly;
+      light_z[li] = lz;
+      light_dist[li] = ld;
+      light_dot[li] = dot;
+      light_fall[li] = 1.0 / (1.0 + (ld / LIGHT_FALLOFF_K) * (ld / LIGHT_FALLOFF_K));
+      light_shadow[li] = 1.0;
     }
-    if (r_dot > 1.0) {
-      r_dot = 1.0;
-    }
-    final double r_fall = 1.0 / (1.0 + (rd / LIGHT_FALLOFF_K) * (rd / LIGHT_FALLOFF_K));
-    // Green light.
-    final double glx = lightPx(1) - px;
-    final double gly = lightPy(1) - py;
-    final double glz = lightPz(1) - pz_light;
-    final double gd = Math.sqrt(glx * glx + gly * gly + glz * glz);
-    double g_dot = (hit.nx * glx + hit.ny * gly + hit.nz * glz) / gd;
-    if (g_dot < 0.0) {
-      g_dot = -g_dot;
-    }
-    if (g_dot > 1.0) {
-      g_dot = 1.0;
-    }
-    final double g_fall = 1.0 / (1.0 + (gd / LIGHT_FALLOFF_K) * (gd / LIGHT_FALLOFF_K));
-    // Blue light.
-    final double blx = lightPx(2) - px;
-    final double bly = lightPy(2) - py;
-    final double blz = lightPz(2) - pz_light;
-    final double bd = Math.sqrt(blx * blx + bly * bly + blz * blz);
-    double b_dot = (hit.nx * blx + hit.ny * bly + hit.nz * blz) / bd;
-    if (b_dot < 0.0) {
-      b_dot = -b_dot;
-    }
-    if (b_dot > 1.0) {
-      b_dot = 1.0;
-    }
-    final double b_fall = 1.0 / (1.0 + (bd / LIGHT_FALLOFF_K) * (bd / LIGHT_FALLOFF_K));
-    // White point light (Tim, 2026-10-03): fourth light, like RGB.
-    final double wlx = lightPx(3) - px;
-    final double wly = lightPy(3) - py;
-    final double wlz = lightPz(3) - pz_light;
-    final double wd = Math.sqrt(wlx * wlx + wly * wly + wlz * wlz);
-    double w_dot = (hit.nx * wlx + hit.ny * wly + hit.nz * wlz) / wd;
-    if (w_dot < 0.0) {
-      w_dot = -w_dot;
-    }
-    if (w_dot > 1.0) {
-      w_dot = 1.0;
-    }
-    final double w_fall = 1.0 / (1.0 + (wd / LIGHT_FALLOFF_K) * (wd / LIGHT_FALLOFF_K));
 
     // Per-light shadows from the RGB point lights (Tim, 2026-10-03).
     // Each light gets its own shadow factor (1.0 = lit, 0.0 = shadowed);
     // soft shadows give fractional penumbras.
-    double r_shadow = 1.0;
-    double g_shadow = 1.0;
-    double b_shadow = 1.0;
-    double w_shadow = 1.0;
     if (RendererDelegator.shadows) {
-      r_shadow = shadowFactor(ray, hit, bvh, stack, shadow_ray, shadow_hit,
-          lightPx(0), lightPy(0), lightPz(0), jitter, px, py, pz_light);
-      g_shadow = shadowFactor(ray, hit, bvh, stack, shadow_ray, shadow_hit,
-          lightPx(1), lightPy(1), lightPz(1), jitter, px, py, pz_light);
-      b_shadow = shadowFactor(ray, hit, bvh, stack, shadow_ray, shadow_hit,
-          lightPx(2), lightPy(2), lightPz(2), jitter, px, py, pz_light);
-      final double w_shadow_tmp = shadowFactor(ray, hit, bvh, stack, shadow_ray,
-          shadow_hit, lightPx(3), lightPy(3), lightPz(3), jitter, px, py, pz_light);
-      w_shadow = w_shadow_tmp;
-      r_dot *= r_shadow;
-      g_dot *= g_shadow;
-      b_dot *= b_shadow;
-      w_dot *= w_shadow;
+      for (int li = 0; li < n_lights; li++) {
+        light_shadow[li] = shadowFactor(ray, hit, bvh, stack, shadow_ray, shadow_hit,
+            lightPx(li), lightPy(li), lightPz(li), jitter, px, py, pz_light);
+        light_dot[li] *= light_shadow[li];
+      }
     }
     // Ambient occlusion (Tim, 2026-10-03): short hemisphere rays darken
     // crevices. Scales the diffuse; specular and fill are unaffected.
@@ -1879,45 +1799,27 @@ final class Raytracer {
         }
       }
       final double ao = 1.0 - 0.5 * ((double) ao_hits / ao_rays);
-      r_dot *= ao;
-      g_dot *= ao;
-      b_dot *= ao;
-      w_dot *= ao;
+      for (int li = 0; li < n_lights; li++) {
+        light_dot[li] *= ao;
+      }
     }
     final int amb3 = ambientBase();
     // Light colors (Tim, 2026-10-04): scale each light's contribution
     // by its color channels.
-    final int rr3 = (lightColour(0) >> 16) & 0xFF;
-    final int rg3 = (lightColour(0) >> 8) & 0xFF;
-    final int rb3 = lightColour(0) & 0xFF;
-    final int gr3 = (lightColour(1) >> 16) & 0xFF;
-    final int gg3 = (lightColour(1) >> 8) & 0xFF;
-    final int gb3 = lightColour(1) & 0xFF;
-    final int br3 = (lightColour(2) >> 16) & 0xFF;
-    final int bg3 = (lightColour(2) >> 8) & 0xFF;
-    final int bb3 = lightColour(2) & 0xFF;
-    final int wr3 = (lightColour(3) >> 16) & 0xFF;
-    final int wg3 = (lightColour(3) >> 8) & 0xFF;
-    final int wb3 = lightColour(3) & 0xFF;
-    final double r_l3 = Math.min(1.0, r_dot * r_fall * LIGHT_BRIGHTNESS * lightPct(0) / 100.0);
-    final double g_l3 = Math.min(1.0, g_dot * g_fall * LIGHT_BRIGHTNESS * lightPct(1) / 100.0);
-    final double b_l3 = Math.min(1.0, b_dot * b_fall * LIGHT_BRIGHTNESS * lightPct(2) / 100.0);
-    final double w_l3 = Math.min(1.0, w_dot * w_fall * LIGHT_BRIGHTNESS * lightPct(3) / 100.0);
-    final int r_white = Math.min(255, amb3
-        + (int) (159.0 * r_l3 * rr3 / 255)
-        + (int) (159.0 * g_l3 * gr3 / 255)
-        + (int) (159.0 * b_l3 * br3 / 255)
-        + (int) (159.0 * w_l3 * wr3 / 255));
-    final int g_white = Math.min(255, amb3
-        + (int) (159.0 * r_l3 * rg3 / 255)
-        + (int) (159.0 * g_l3 * gg3 / 255)
-        + (int) (159.0 * b_l3 * bg3 / 255)
-        + (int) (159.0 * w_l3 * wg3 / 255));
-    final int b_white = Math.min(255, amb3
-        + (int) (159.0 * r_l3 * rb3 / 255)
-        + (int) (159.0 * g_l3 * gb3 / 255)
-        + (int) (159.0 * b_l3 * bb3 / 255)
-        + (int) (159.0 * w_l3 * wb3 / 255));
+    int r_sum = amb3;
+    int g_sum = amb3;
+    int b_sum = amb3;
+    for (int li = 0; li < n_lights; li++) {
+      final double l = Math.min(1.0, light_dot[li] * light_fall[li] * LIGHT_BRIGHTNESS
+          * lightPct(li) / 100.0);
+      final int col = lightColour(li);
+      r_sum += (int) (159.0 * l * ((col >> 16) & 0xFF) / 255);
+      g_sum += (int) (159.0 * l * ((col >> 8) & 0xFF) / 255);
+      b_sum += (int) (159.0 * l * (col & 0xFF) / 255);
+    }
+    final int r_white = Math.min(255, r_sum);
+    final int g_white = Math.min(255, g_sum);
+    final int b_white = Math.min(255, b_sum);
 
     final double pz = ray.oz + ray.dz * hit.t;
     final int fogged = Fog.applyFog(hit.primitive.getColour(), (int) pz);
@@ -1934,92 +1836,48 @@ final class Raytracer {
     // the light's color. Each is scaled by its light's shadow factor.
     // Quality mode only.
     {
-      final int r_sheen;
-      final int g_sheen;
-      final int b_sheen;
-      final int w_sheen;
-      final int r_highlight;
-      final int g_highlight;
-      final int b_highlight;
-      final int w_highlight;
+      // Sheen per channel, soft-added light by light (Tim, 2026-12-11):
+      // each light's sheen is tinted by its color channels, like the
+      // diffuse. Highlights are summed per channel and hard-clipped
+      // once at the end, as before.
+      int r_highlight_sum = 0;
+      int g_highlight_sum = 0;
+      int b_highlight_sum = 0;
       if (RendererDelegator.glossiness_enabled
           || RendererDelegator.specular_enabled) {
-        // Normalized directions toward each light (from diffuse above).
-        final double r_lobe = lobeCosineFor(ray, hit,
-            rlx / rd, rly / rd, rlz / rd);
-        final double g_lobe = lobeCosineFor(ray, hit,
-            glx / gd, gly / gd, glz / gd);
-        final double b_lobe = lobeCosineFor(ray, hit,
-            blx / bd, bly / bd, blz / bd);
-        final double w_lobe = lobeCosineFor(ray, hit,
-            wlx / wd, wly / wd, wlz / wd);
-        r_sheen = RendererDelegator.glossiness_enabled
-            ? (int) (lobeValue(r_lobe, RendererDelegator.glossiness, 8.0)
-                * r_fall * LIGHT_BRIGHTNESS * lightPct(0) / 100.0
-                * r_shadow)
-            : 0;
-        g_sheen = RendererDelegator.glossiness_enabled
-            ? (int) (lobeValue(g_lobe, RendererDelegator.glossiness, 8.0)
-                * g_fall * LIGHT_BRIGHTNESS * lightPct(1) / 100.0
-                * g_shadow)
-            : 0;
-        b_sheen = RendererDelegator.glossiness_enabled
-            ? (int) (lobeValue(b_lobe, RendererDelegator.glossiness, 8.0)
-                * b_fall * LIGHT_BRIGHTNESS * lightPct(2) / 100.0
-                * b_shadow)
-            : 0;
-        w_sheen = RendererDelegator.glossiness_enabled
-            ? (int) (lobeValue(w_lobe, RendererDelegator.glossiness, 8.0)
-                * w_fall * LIGHT_BRIGHTNESS * lightPct(3) / 100.0
-                * w_shadow)
-            : 0;
-        r_highlight = RendererDelegator.specular_enabled
-            ? (int) (lobeValue(r_lobe, RendererDelegator.specular, 32.0)
-                * r_fall * LIGHT_BRIGHTNESS * lightPct(0) / 100.0
-                * r_shadow)
-            : 0;
-        g_highlight = RendererDelegator.specular_enabled
-            ? (int) (lobeValue(g_lobe, RendererDelegator.specular, 32.0)
-                * g_fall * LIGHT_BRIGHTNESS * lightPct(1) / 100.0
-                * g_shadow)
-            : 0;
-        b_highlight = RendererDelegator.specular_enabled
-            ? (int) (lobeValue(b_lobe, RendererDelegator.specular, 32.0)
-                * b_fall * LIGHT_BRIGHTNESS * lightPct(2) / 100.0
-                * b_shadow)
-            : 0;
-        w_highlight = RendererDelegator.specular_enabled
-            ? (int) (lobeValue(w_lobe, RendererDelegator.specular, 32.0)
-                * w_fall * LIGHT_BRIGHTNESS * lightPct(3) / 100.0
-                * w_shadow)
-            : 0;
-      } else {
-        r_sheen = 0;
-        g_sheen = 0;
-        b_sheen = 0;
-        w_sheen = 0;
-        r_highlight = 0;
-        g_highlight = 0;
-        b_highlight = 0;
-        w_highlight = 0;
+        for (int li = 0; li < n_lights; li++) {
+          // Normalized direction toward this light (from diffuse above).
+          final double lobe = lobeCosineFor(ray, hit,
+              light_x[li] / light_dist[li], light_y[li] / light_dist[li],
+              light_z[li] / light_dist[li]);
+          final int sheen = RendererDelegator.glossiness_enabled
+              ? (int) (lobeValue(lobe, RendererDelegator.glossiness, 8.0)
+                  * light_fall[li] * LIGHT_BRIGHTNESS * lightPct(li) / 100.0
+                  * light_shadow[li])
+              : 0;
+          final int highlight = RendererDelegator.specular_enabled
+              ? (int) (lobeValue(lobe, RendererDelegator.specular, 32.0)
+                  * light_fall[li] * LIGHT_BRIGHTNESS * lightPct(li) / 100.0
+                  * light_shadow[li])
+              : 0;
+          final int col = lightColour(li);
+          or = softAdd(or, (sheen * ((col >> 16) & 0xFF)) / 255);
+          og = softAdd(og, (sheen * ((col >> 8) & 0xFF)) / 255);
+          ob = softAdd(ob, (sheen * (col & 0xFF)) / 255);
+          r_highlight_sum += (highlight * ((col >> 16) & 0xFF)) / 255;
+          g_highlight_sum += (highlight * ((col >> 8) & 0xFF)) / 255;
+          b_highlight_sum += (highlight * (col & 0xFF)) / 255;
+        }
       }
       final int rim = fresnelRim(ray, hit);
-      // White sheen/highlight tinted by the white light's color
-      // (Tim, 2026-10-04), like the diffuse.
-      final int w_sheen_r = (w_sheen * wr3) / 255;
-      final int w_sheen_g = (w_sheen * wg3) / 255;
-      final int w_sheen_b = (w_sheen * wb3) / 255;
-      final int w_highlight_r = (w_highlight * wr3) / 255;
-      final int w_highlight_g = (w_highlight * wg3) / 255;
-      final int w_highlight_b = (w_highlight * wb3) / 255;
-      or = softAdd(softAdd(softAdd(or, r_sheen), w_sheen_r), rim);
-      og = softAdd(softAdd(softAdd(og, g_sheen), w_sheen_g), rim);
-      ob = softAdd(softAdd(softAdd(ob, b_sheen), w_sheen_b), rim);
+      or = softAdd(or, rim);
+      og = softAdd(og, rim);
+      ob = softAdd(ob, rim);
       // The specular highlight keeps its original hard clip: at full
       // strength it punches through instead of rolling off softly.
-      or = Math.min(255, or + r_highlight + w_highlight_r);
-      og = Math.min(255, og + g_highlight + w_highlight_g);
-      ob = Math.min(255, ob + b_highlight + w_highlight_b);
+      or = Math.min(255, or + r_highlight_sum);
+      og = Math.min(255, og + g_highlight_sum);
+      ob = Math.min(255, ob + b_highlight_sum);
     }
 
     // Single-bounce reflections on nodes only (Tim, 2026-10-03).

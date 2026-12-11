@@ -35,6 +35,8 @@ class PanelPreferencesRendererRaytracedIT {
 
   private boolean saved_shadows;
 
+  private boolean saved_raytracer_all_lights;
+
   private int saved_specular;
 
   private boolean saved_specular_enabled;
@@ -58,6 +60,7 @@ class PanelPreferencesRendererRaytracedIT {
     this.saved_glossiness = RendererDelegator.glossiness;
     this.saved_glossiness_enabled = RendererDelegator.glossiness_enabled;
     this.saved_shadows = RendererDelegator.shadows;
+    this.saved_raytracer_all_lights = RendererDelegator.raytracer_all_lights;
     this.saved_specular = RendererDelegator.specular;
     this.saved_specular_enabled = RendererDelegator.specular_enabled;
     this.saved_fresnel = RendererDelegator.fresnel;
@@ -66,6 +69,7 @@ class PanelPreferencesRendererRaytracedIT {
     // Must reset both the fields AND the checkboxes (the panel is a
     // singleton whose checkboxes retain polluted state).
     RendererDelegator.shadows = false;
+    RendererDelegator.raytracer_all_lights = true;
     RendererDelegator.specular_enabled = true;
     RendererDelegator.specular = 100;
     try {
@@ -73,6 +77,10 @@ class PanelPreferencesRendererRaytracedIT {
         final Checkbox shadows = effectCheckbox("Shadows");
         if (shadows != null) {
           shadows.setState(false);
+        }
+        final Checkbox all_lights = effectCheckbox("All lights in ray tracer");
+        if (all_lights != null) {
+          all_lights.setState(true);
         }
         final Checkbox specular = effectCheckbox("Specular");
         if (specular != null) {
@@ -89,6 +97,7 @@ class PanelPreferencesRendererRaytracedIT {
     RendererDelegator.glossiness = this.saved_glossiness;
     RendererDelegator.glossiness_enabled = this.saved_glossiness_enabled;
     RendererDelegator.shadows = this.saved_shadows;
+    RendererDelegator.raytracer_all_lights = this.saved_raytracer_all_lights;
     RendererDelegator.specular = this.saved_specular;
     RendererDelegator.specular_enabled = this.saved_specular_enabled;
     RendererDelegator.fresnel = this.saved_fresnel;
@@ -249,6 +258,16 @@ class PanelPreferencesRendererRaytracedIT {
   }
 
   @Test
+  void allLightsCheckboxDefaultsOnAndDrivesTheRenderer() throws Exception {
+    final Checkbox checkbox = effectCheckbox("All lights in ray tracer");
+    assertTrue(checkbox.getState(), "All lights must default to on");
+    tick(checkbox, false);
+    assertFalse(RendererDelegator.raytracer_all_lights);
+    tick(checkbox, true);
+    assertTrue(RendererDelegator.raytracer_all_lights);
+  }
+
+  @Test
   void specularDefaultsOnWithVisibleDropdown() {
     final Checkbox checkbox = effectCheckbox("Specular");
     final Choice choice = effectDropdown("Specular");
@@ -315,6 +334,7 @@ class PanelPreferencesRendererRaytracedIT {
     tick(effectCheckbox("Glossiness"), true);
     pick(effectDropdown("Glossiness"), "100%");
     tick(effectCheckbox("Shadows"), true);
+    tick(effectCheckbox("All lights in ray tracer"), false);
     tick(effectCheckbox("Specular"), false);
     pick(effectDropdown("Specular"), "10%");
     tick(effectCheckbox("Fresnel"), true);
@@ -324,6 +344,7 @@ class PanelPreferencesRendererRaytracedIT {
     assertFalse(RendererDelegator.glossiness_enabled);
     assertEquals(50, RendererDelegator.glossiness);
     assertFalse(RendererDelegator.shadows);
+    assertTrue(RendererDelegator.raytracer_all_lights);
     assertTrue(RendererDelegator.specular_enabled);
     assertEquals(100, RendererDelegator.specular);
     assertFalse(RendererDelegator.fresnel_enabled);
@@ -333,6 +354,7 @@ class PanelPreferencesRendererRaytracedIT {
     assertFalse(effectDropdown("Glossiness").isVisible());
     assertEquals("50%", effectDropdown("Glossiness").getSelectedItem());
     assertFalse(effectCheckbox("Shadows").getState());
+    assertTrue(effectCheckbox("All lights in ray tracer").getState());
     assertTrue(effectCheckbox("Specular").getState());
     assertTrue(effectDropdown("Specular").isVisible());
     assertEquals("100%", effectDropdown("Specular").getSelectedItem());

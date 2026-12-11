@@ -128,6 +128,14 @@ public final class RendererDelegator {
   public static boolean simple_lighting = false;
 
   /**
+   * All lights in the ray tracer (Tim, 2026-12-11): when on (default),
+   * the ray tracer shades from every light in LightSource.lights; when
+   * off, it uses only the first four, the old hard-coded behaviour.
+   * The "All lights in ray tracer" checkbox is the off switch.
+   */
+  public static boolean raytracer_all_lights = true;
+
+  /**
    * When true (default), the fast ray tracer uses the coarse-to-fine fill
    * algorithm (4x4 blocks, 4 corner rays; fill if uniform, else full trace).
    * (Tim, 2026-10-03)
