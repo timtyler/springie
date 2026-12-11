@@ -11,7 +11,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -20,7 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the pixels are traced and the rest stay background -- faster but
  * fainter, a speckle effect. The fraction comes from the pixellation
  * (granularity) setting: each pixel is traced with probability
- * 1 / max(2, pixellation)^2, so the default 1x1 traces 1 pixel in 4.
+ * 1 / pixellation, so 1x1 traces every pixel, 2x2 traces 1 in 2,
+ * 3x3 traces 1 in 3, and so on.
  * The traced subset is re-chosen every frame, so the speckle
  * shimmers instead of sitting on a fixed grid.
  */
@@ -188,7 +188,7 @@ public class RaytracerSparseTest {
   }
 
   @Test
-  public void defaultPixellationTracesAboutOnePixelInFour() {
+  public void pixellationOneTracesEveryPixel() {
     final int[] plain = renderPlain();
     final int[] sparse = renderSparse(1, 1);
     assertSubsetOfPlain(plain, sparse);
@@ -196,32 +196,46 @@ public class RaytracerSparseTest {
     final int plain_hits = countNonBackground(plain);
     final int sparse_hits = countNonBackground(sparse);
     assertTrue(plain_hits > 0, "sphere scene should hit some pixels");
-    // ~11,000 hit pixels, so the binomial scatter around 1/4 is a
+    // 1x1 means probability 1, so every hit pixel is painted.
+    assertEquals(plain_hits, sparse_hits,
+        "1x1 sparse should paint every hit pixel");
+  }
+
+  @Test
+  public void pixellationTwoTracesAboutOnePixelInTwo() {
+    final int[] plain = renderPlain();
+    final int[] sparse = renderSparse(2, 1);
+    assertSubsetOfPlain(plain, sparse);
+
+    final int plain_hits = countNonBackground(plain);
+    final int sparse_hits = countNonBackground(sparse);
+    assertTrue(plain_hits > 0, "sphere scene should hit some pixels");
+    // ~11,000 hit pixels, so the binomial scatter around 1/2 is a
     // few percent; these bounds are far wider than that.
-    assertTrue(sparse_hits > plain_hits / 8,
+    assertTrue(sparse_hits > plain_hits / 6,
         "sparse painted too few pixels: " + sparse_hits + " of " + plain_hits);
-    assertTrue(sparse_hits < plain_hits / 2,
+    assertTrue(sparse_hits < plain_hits * 3 / 4,
         "sparse painted too many pixels: " + sparse_hits + " of " + plain_hits);
   }
 
   @Test
-  public void pixellationThreeTracesAboutOnePixelInNine() {
+  public void pixellationThreeTracesAboutOnePixelInThree() {
     final int[] plain = renderPlain();
     final int[] sparse = renderSparse(3, 1);
     assertSubsetOfPlain(plain, sparse);
 
     final int plain_hits = countNonBackground(plain);
     final int sparse_hits = countNonBackground(sparse);
-    assertTrue(sparse_hits > plain_hits / 27,
+    assertTrue(sparse_hits > plain_hits / 9,
         "sparse painted too few pixels: " + sparse_hits + " of " + plain_hits);
-    assertTrue(sparse_hits < plain_hits / 4,
+    assertTrue(sparse_hits < plain_hits / 2,
         "sparse painted too many pixels: " + sparse_hits + " of " + plain_hits);
   }
 
   @Test
   public void sparseIsFainterThanTheFullTrace() {
     final int plain_hits = countNonBackground(renderPlain());
-    final int sparse_hits = countNonBackground(renderSparse(1, 1));
+    final int sparse_hits = countNonBackground(renderSparse(2, 1));
     assertTrue(plain_hits > 0, "sphere scene should hit some pixels");
     assertTrue(sparse_hits > 0, "sparse scene should hit some pixels");
     assertTrue(sparse_hits < plain_hits,
@@ -234,8 +248,8 @@ public class RaytracerSparseTest {
     // Two renders of the same scene: the speckle must shimmer, not
     // sit on a fixed subset. With ~11,000 hit pixels an identical
     // second draw is effectively impossible.
-    final int[] first = renderSparse(1, 1);
-    final int[] second = renderSparse(1, 1);
+    final int[] first = renderSparse(2, 1);
+    final int[] second = renderSparse(2, 1);
     boolean differed = false;
     for (int i = 0; i < first.length; i++) {
       if (first[i] != second[i]) {
