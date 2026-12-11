@@ -137,6 +137,12 @@
           <!-- Tim's rules are severity=warning; the default (error) would
                count none of them and print "0 violations". -->
           <violationSeverity>warning</violationSeverity>
+          <!-- Checkstyle 9.3 cannot parse module-info.java at all
+               (its grammar predates JPMS modules), so the build fails
+               at validate as soon as any module has one. Exclude them;
+               module-info files are short declarative lists, not code
+               the style rules need to audit. -->
+          <excludes>**/module-info.java</excludes>
         </configuration>
         <executions>
           <execution>
