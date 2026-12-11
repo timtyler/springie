@@ -34,6 +34,19 @@
               <goal>shade</goal>
             </goals>
             <configuration>
+              <!-- The shaded jar stays a plain classpath jar, as today:
+                   a jar can hold only one module-info.class at its
+                   root, so the modules' descriptors must not be shaded
+                   in (they would collide and the jar could not be a
+                   module anyway). The per-module jars keep theirs. -->
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>module-info.class</exclude>
+                  </excludes>
+                </filter>
+              </filters>
               <transformers>
                 <!-- Merge META-INF/services so the SLF4J provider and the
                      DemoProvider are found. -->
