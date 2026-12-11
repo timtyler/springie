@@ -37,5 +37,11 @@
       <artifactId>springie-io</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <dependency>
+      <!-- FrEndHeadlessRunner boots FrEnd headlessly for the judges. -->
+      <groupId>com.springie</groupId>
+      <artifactId>springie-gui</artifactId>
+      <version>${project.version}</version>
+    </dependency>
   </dependencies>
 </project>
