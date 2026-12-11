@@ -298,12 +298,12 @@ public class PanelPreferencesRendererModernIT {
         PreferencesPanels.panel_preferences_renderer_modern;
     final int main_rows = main_tab.getComponentCount();
 
-    // Switch to ray-traced: the six effect rows appear at the bottom
-    // of Main (takeEffectRows detaches the six effect rows).
+    // Switch to ray-traced: the seven effect rows appear at the bottom
+    // of Main (takeEffectRows detaches the seven effect rows).
     javax.swing.SwingUtilities.invokeAndWait(() ->
         modern.setRaytracedRowsVisible(true));
-    assertEquals(main_rows + 6, main_tab.getComponentCount(),
-        "ray-traced must add its six rows to the Main sub-tab");
+    assertEquals(main_rows + 7, main_tab.getComponentCount(),
+        "ray-traced must add its seven rows to the Main sub-tab");
     assertNotNull(findCheckbox(main_tab, "Glossiness"),
         "the Glossiness row must be on the Main sub-tab");
     // Fill light moved to Universe tab (Tim, 2026-10-03); not here.
@@ -330,7 +330,7 @@ public class PanelPreferencesRendererModernIT {
       modern.setRaytracedRowsVisible(true);
       modern.setRaytracedRowsVisible(true);
     });
-    assertEquals(main_rows + 6, main_tab.getComponentCount(),
+    assertEquals(main_rows + 7, main_tab.getComponentCount(),
         "repeated switches must not duplicate the rows");
     javax.swing.SwingUtilities.invokeAndWait(() ->
         modern.setRaytracedRowsVisible(false));

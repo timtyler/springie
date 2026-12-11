@@ -38,6 +38,14 @@ public class PanelPreferencesRendererRaytraced {
 
   private Checkbox checkbox_ambient_occlusion;
 
+  /**
+   * Speckle drop-down (Tim, 2026-12-11): Solid / Sparse / Very
+   * Sparse. Applies to both ray-traced renderers, so it stays
+   * visible in fast mode too (unlike the effect rows
+   * syncSimpleLighting() removes).
+   */
+  private Choice choice_speckle;
+
 
   private Panel shadows_row;
 
@@ -61,7 +69,7 @@ public class PanelPreferencesRendererRaytraced {
   private Panel gloss_fresnel_row;
 
   /**
-   * The six effect rows, detached from {@link #panel} by
+   * The seven effect rows, detached from {@link #panel} by
    * {@link #takeEffectRows()}. The Renderer tab adds them directly to its
    * single layout (a GridLayout gives invisible components space, so they
    * are added and removed on renderer switch instead of shown/hidden).
@@ -75,6 +83,7 @@ public class PanelPreferencesRendererRaytraced {
   void makePanel() {
     this.panel.add(panelShadows());
     this.panel.add(panelAllLights());
+    this.panel.add(panelSpeckle());
     this.panel.add(panelReflections());
 
     this.effect_specular = effectPanel("Specular",
@@ -144,7 +153,7 @@ public class PanelPreferencesRendererRaytraced {
   }
 
   /**
-   * Detaches the six effect rows from {@link #panel} and returns them.
+   * Detaches the seven effect rows from {@link #panel} and returns them.
    * The Renderer tab owns the single layout now; it adds and removes
    * these rows when the renderer is switched.
    */
@@ -289,6 +298,36 @@ public class PanelPreferencesRendererRaytraced {
     return panel;
   }
 
+  private Panel panelSpeckle() {
+    final Panel panel = new Panel();
+    panel.add(new Label("Speckle:"));
+
+    final Choice choice = new Choice();
+    choice.add("Solid");
+    choice.add("Sparse");
+    choice.add("Very Sparse");
+    final int speckle = RendererDelegator.speckle;
+    choice.select(speckle == RendererDelegator.SPECKLE_VERY_SPARSE
+        ? "Very Sparse" : speckle == RendererDelegator.SPECKLE_SPARSE
+            ? "Sparse" : "Solid");
+    choice.addItemListener(new ItemListener() {
+      public void itemStateChanged(final ItemEvent e) {
+        // The event's item, not getSelectedItem(): a programmatic
+        // select() fires no event, so a delivered event may name an
+        // item the Choice has not selected yet.
+        final String sel = (String) e.getItem();
+        RendererDelegator.speckle = "Very Sparse".equals(sel)
+            ? RendererDelegator.SPECKLE_VERY_SPARSE : "Sparse".equals(sel)
+                ? RendererDelegator.SPECKLE_SPARSE
+                : RendererDelegator.SPECKLE_SOLID;
+      }
+    });
+    this.choice_speckle = choice;
+    panel.add(choice);
+
+    return panel;
+  }
+
   private Panel panelReflections() {
     final Panel panel = new Panel();
 
@@ -331,6 +370,12 @@ public class PanelPreferencesRendererRaytraced {
     final java.awt.Container parent = this.effect_glossiness.panel.getParent();
     if (parent == null) {
       // Not yet attached to the tab; the tab will call this again.
+      // But the coarse-to-fine row may still be attached to the tab
+      // from a fast-mode visit (Tim, 2026-12-11: switching fast ->
+      // Polygon left it behind, because the effect rows were already
+      // detached so this early return skipped its removal). It only
+      // belongs in fast mode, so take it off wherever it sits.
+      removeCoarseToFineRow();
       return;
     }
     final Panel[] rows = {
@@ -356,6 +401,18 @@ public class PanelPreferencesRendererRaytraced {
     parent.validate();
   }
 
+  /**
+   * Takes the coarse-to-fine row off whichever tab holds it, if any.
+   * It only belongs in fast mode; leaving ray-traced mode must not
+   * strand it on the Renderer tab (see syncSimpleLighting).
+   */
+  void removeCoarseToFineRow() {
+    final java.awt.Container parent = this.coarse_to_fine_row.getParent();
+    if (parent != null) {
+      parent.remove(this.coarse_to_fine_row);
+    }
+  }
+
   public void resetToDefaults() {
     this.effect_glossiness.resetToDefaults();
 
@@ -365,6 +422,9 @@ public class PanelPreferencesRendererRaytraced {
 
     RendererDelegator.raytracer_all_lights = true;
     this.checkbox_all_lights.setState(true);
+
+    RendererDelegator.speckle = RendererDelegator.SPECKLE_SOLID;
+    this.choice_speckle.select("Solid");
 
     this.effect_specular.resetToDefaults();
     this.effect_fresnel.resetToDefaults();

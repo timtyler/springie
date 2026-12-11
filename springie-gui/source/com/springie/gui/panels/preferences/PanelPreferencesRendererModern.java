@@ -179,6 +179,12 @@ public class PanelPreferencesRendererModern {
       // In fast mode the effect rows are irrelevant; syncSimpleLighting
       // removes them (Tim, 2026-10-03).
       PreferencesPanels.panel_preferences_renderer_raytraced.syncSimpleLighting();
+    } else {
+      // The coarse-to-fine row is a ray-traced-only row too, but it
+      // is not in raytraced_rows (fast mode adds it separately), so
+      // take it off as well or it lingers on the tab (Tim, 2026-12-11).
+      PreferencesPanels.panel_preferences_renderer_raytraced
+          .removeCoarseToFineRow();
     }
     tab.validate();
   }

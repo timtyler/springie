@@ -143,8 +143,8 @@ class DisplayTypeDropdownIT {
     assertNotNull(dropdown, "the Main sub-tab must hold a dropdown");
     assertTrue(hasDisplayTypeLabel(shared),
         "the Main sub-tab must label it 'Renderer:'");
-    assertEquals(5, dropdown.getItemCount(),
-        "the dropdown must offer the five renderers");
+    assertEquals(4, dropdown.getItemCount(),
+        "the dropdown must offer the four renderers");
 
     // It must be the first row of the tab, not buried below the options.
     final Component[] first = new Component[1];
@@ -161,31 +161,50 @@ class DisplayTypeDropdownIT {
     final Choice dropdown = originalTabDropdown();
     assertNotNull(dropdown,
         "the original renderer's Renderer tab must hold a dropdown");
-    assertEquals(5, dropdown.getItemCount(),
-        "the original tab's dropdown must offer the five renderers");
+    assertEquals(4, dropdown.getItemCount(),
+        "the original tab's dropdown must offer the four renderers");
   }
 
   @Test
-  void selectingSparseEnablesSparseRaytracing() throws Exception {
+  void dropdownOffersNoSparseRenderer() throws Exception {
+    final Choice dropdown = sharedDropdown();
+    for (int i = 0; i < dropdown.getItemCount(); i++) {
+      assertTrue(!dropdown.getItem(i).toLowerCase().contains("sparse"),
+          "no renderer option may be a sparse renderer: "
+              + dropdown.getItem(i));
+    }
+  }
+
+  @Test
+  void speckleIsIndependentOfRendererChoice() throws Exception {
     final Choice shared = sharedDropdown();
+    final int saved = RendererDelegator.speckle;
+    try {
+      // Picking a ray-traced renderer leaves the speckle setting
+      // alone: it is an option on the renderers now, not a renderer.
+      selectRenderer(shared, "Ray-traced (quality)");
+      SwingUtilities.invokeAndWait(() -> {
+        assertTrue(RendererDelegator.renderer instanceof ModularRendererRaytraced,
+            "picking quality must swap in the ray-traced renderer");
+        assertEquals(RendererDelegator.SPECKLE_SOLID, RendererDelegator.speckle,
+            "picking quality must not change the speckle setting");
+      });
 
-    // Pick the sparse ray tracer from the shared tab's dropdown.
-    selectRenderer(shared, "sparse");
-    SwingUtilities.invokeAndWait(() -> {
-      assertTrue(RendererDelegator.renderer instanceof ModularRendererRaytraced,
-          "picking sparse must swap in the ray-traced renderer");
-      assertTrue(RendererDelegator.sparse_raytrace,
-          "picking sparse must turn on sparse ray tracing");
-    });
-
-    // And back to Polygon turns it off again.
-    selectRenderer(shared, "Polygon");
-    SwingUtilities.invokeAndWait(() -> {
-      assertTrue(RendererDelegator.renderer instanceof ModularRendererNew,
-          "picking Polygon must swap the polygon renderer back in");
-      assertTrue(!RendererDelegator.sparse_raytrace,
-          "leaving sparse must turn sparse ray tracing off");
-    });
+      // And switching renderers does not reset a speckle choice.
+      RendererDelegator.speckle = RendererDelegator.SPECKLE_SPARSE;
+      selectRenderer(shared, "Ray-traced (fast)");
+      SwingUtilities.invokeAndWait(() -> {
+        assertTrue(RendererDelegator.renderer instanceof ModularRendererRaytraced,
+            "picking fast must keep the ray-traced renderer");
+        assertEquals(RendererDelegator.SPECKLE_SPARSE, RendererDelegator.speckle,
+            "switching to fast must keep the speckle setting");
+      });
+      selectRenderer(shared, "Polygon");
+      assertEquals(RendererDelegator.SPECKLE_SPARSE, RendererDelegator.speckle,
+          "leaving the ray-traced renderers must keep the speckle setting");
+    } finally {
+      RendererDelegator.speckle = saved;
+    }
   }
 
   @Test

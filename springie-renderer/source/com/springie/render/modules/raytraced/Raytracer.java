@@ -302,13 +302,16 @@ final class Raytracer {
     // anti-aliasing on the sub-pixel rays spread across the whole
     // block, resolving each coarse pixel.
     final int px = RendererDelegator.pixellation;
-    if (RendererDelegator.sparse_raytrace) {
-      // Sparse mode (Tim, 2026-12-10): the main ray tracer, but only
-      // a fraction of the pixels are traced -- the rest stay
+    if (RendererDelegator.speckle != RendererDelegator.SPECKLE_SOLID) {
+      // Speckle (Tim, 2026-12-11): the ray tracer, but only a
+      // fraction of the pixels are traced -- the rest stay
       // background, so the picture is faster but fainter. Bypasses
       // coarse-to-fine and pixellation replication entirely.
+      // Very Sparse traces half as many pixels again as Sparse.
       renderTileSparse(x0, y0, width, height, camera, bvh, rings,
-          pixels, stats, scenic, background_rgb, aa);
+          pixels, stats, scenic, background_rgb, aa,
+          RendererDelegator.speckle == RendererDelegator.SPECKLE_VERY_SPARSE
+              ? 2 : 1);
       return;
     }
     if (RendererDelegator.coarse_to_fine <= 0) {
@@ -1334,7 +1337,7 @@ final class Raytracer {
   private static void renderTileSparse(final int x0, final int y0, final int width,
       final int height, final RayCamera camera, final BVH bvh, final RTRing[] rings,
       final int[] pixels, final HitStats stats, final BufferedImage scenic,
-      final int background_rgb, final int aa) {
+      final int background_rgb, final int aa, final int density) {
     final Ray ray = new Ray();
     final Hit hit = new Hit();
     final int[] stack = new int[64];
@@ -1345,6 +1348,8 @@ final class Raytracer {
     // 1 to 5, plus one: 1x1 traces 1 in 2, 2x2 traces 1 in 3, and so on.
     // (Plus one so the default 1x1 still speckles instead of tracing
     // every pixel, which would look identical to the quality renderer.)
+    // Very Sparse doubles the divisor again (density 2), so 1x1
+    // traces 1 in 4, 2x2 traces 1 in 6, and so on.
     final int step = Math.max(1, RendererDelegator.pixellation);
     // Blank the tile with the background first: untraced pixels keep
     // it. In debug mode ("Show rendering details") the pixels are
@@ -1373,13 +1378,13 @@ final class Raytracer {
     // so two renders in the same millisecond still differ.)
     final com.springie.utilities.random.JUR random =
         new com.springie.utilities.random.JUR(System.nanoTime());
-    final int odds = step + 1;
+    final int odds = (step + 1) * density;
     final int samples = aa * aa;
     for (int y = 0; y < height; y++) {
       final int sy = y0 + y;
       for (int x = 0; x < width; x++) {
         final int sx = x0 + x;
-        // Trace this pixel with probability 1 / (step + 1); the rest
+        // Trace this pixel with probability 1 / odds; the rest
         // keep the background fill.
         if (random.nextInt(odds) != 0) {
           continue;

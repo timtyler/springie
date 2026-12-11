@@ -8,6 +8,7 @@ import java.awt.Checkbox;
 import java.awt.Choice;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Label;
 import java.awt.Panel;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
@@ -37,6 +38,8 @@ class PanelPreferencesRendererRaytracedIT {
 
   private boolean saved_raytracer_all_lights;
 
+  private int saved_speckle;
+
   private int saved_specular;
 
   private boolean saved_specular_enabled;
@@ -61,6 +64,7 @@ class PanelPreferencesRendererRaytracedIT {
     this.saved_glossiness_enabled = RendererDelegator.glossiness_enabled;
     this.saved_shadows = RendererDelegator.shadows;
     this.saved_raytracer_all_lights = RendererDelegator.raytracer_all_lights;
+    this.saved_speckle = RendererDelegator.speckle;
     this.saved_specular = RendererDelegator.specular;
     this.saved_specular_enabled = RendererDelegator.specular_enabled;
     this.saved_fresnel = RendererDelegator.fresnel;
@@ -70,6 +74,7 @@ class PanelPreferencesRendererRaytracedIT {
     // singleton whose checkboxes retain polluted state).
     RendererDelegator.shadows = false;
     RendererDelegator.raytracer_all_lights = true;
+    RendererDelegator.speckle = RendererDelegator.SPECKLE_SOLID;
     RendererDelegator.specular_enabled = true;
     RendererDelegator.specular = 100;
     try {
@@ -81,6 +86,10 @@ class PanelPreferencesRendererRaytracedIT {
         final Checkbox all_lights = effectCheckbox("All lights in ray tracer");
         if (all_lights != null) {
           all_lights.setState(true);
+        }
+        final Choice speckle = speckleDropdown();
+        if (speckle != null) {
+          speckle.select("Solid");
         }
         final Checkbox specular = effectCheckbox("Specular");
         if (specular != null) {
@@ -98,6 +107,7 @@ class PanelPreferencesRendererRaytracedIT {
     RendererDelegator.glossiness_enabled = this.saved_glossiness_enabled;
     RendererDelegator.shadows = this.saved_shadows;
     RendererDelegator.raytracer_all_lights = this.saved_raytracer_all_lights;
+    RendererDelegator.speckle = this.saved_speckle;
     RendererDelegator.specular = this.saved_specular;
     RendererDelegator.specular_enabled = this.saved_specular_enabled;
     RendererDelegator.fresnel = this.saved_fresnel;
@@ -130,6 +140,32 @@ class PanelPreferencesRendererRaytracedIT {
     final Choice choice = findChoice(effectRow(label));
     assertNotNull(choice, "expected the " + label + " dropdown");
     return choice;
+  }
+
+  /** The Speckle drop-down: the row labelled "Speckle:". */
+  private static Choice speckleDropdown() {
+    for (final Panel row : PreferencesPanels.panel_preferences_renderer_raytraced.effect_rows) {
+      if (findLabel(row, "Speckle:")) {
+        final Choice choice = findChoice(row);
+        assertNotNull(choice, "expected the Speckle dropdown");
+        return choice;
+      }
+    }
+    assertNotNull(null, "expected the Speckle row");
+    return null;
+  }
+
+  private static boolean findLabel(final Container container,
+      final String text) {
+    for (final Component c : container.getComponents()) {
+      if (c instanceof Label && text.equals(((Label) c).getText())) {
+        return true;
+      }
+      if (c instanceof Container && findLabel((Container) c, text)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static Container findCheckboxRow(final Container container,
@@ -268,6 +304,33 @@ class PanelPreferencesRendererRaytracedIT {
   }
 
   @Test
+  void speckleDefaultsSolidWithThreeOptions() {
+    final Choice choice = speckleDropdown();
+    assertEquals(3, choice.getItemCount(),
+        "Speckle must offer Solid, Sparse and Very Sparse");
+    assertEquals("Solid", choice.getItem(0), "Speckle entry 0 must be Solid");
+    assertEquals("Sparse", choice.getItem(1), "Speckle entry 1 must be Sparse");
+    assertEquals("Very Sparse", choice.getItem(2),
+        "Speckle entry 2 must be Very Sparse");
+    assertEquals("Solid", choice.getSelectedItem(),
+        "Speckle must default to Solid");
+    assertEquals(RendererDelegator.SPECKLE_SOLID, RendererDelegator.speckle,
+        "the renderer must default to Solid speckle");
+  }
+
+  @Test
+  void selectingSpeckleDrivesTheRenderer() throws Exception {
+    final Choice choice = speckleDropdown();
+    pick(choice, "Sparse");
+    assertEquals(RendererDelegator.SPECKLE_SPARSE, RendererDelegator.speckle);
+    pick(choice, "Very Sparse");
+    assertEquals(RendererDelegator.SPECKLE_VERY_SPARSE,
+        RendererDelegator.speckle);
+    pick(choice, "Solid");
+    assertEquals(RendererDelegator.SPECKLE_SOLID, RendererDelegator.speckle);
+  }
+
+  @Test
   void specularDefaultsOnWithVisibleDropdown() {
     final Checkbox checkbox = effectCheckbox("Specular");
     final Choice choice = effectDropdown("Specular");
@@ -335,6 +398,7 @@ class PanelPreferencesRendererRaytracedIT {
     pick(effectDropdown("Glossiness"), "100%");
     tick(effectCheckbox("Shadows"), true);
     tick(effectCheckbox("All lights in ray tracer"), false);
+    pick(speckleDropdown(), "Very Sparse");
     tick(effectCheckbox("Specular"), false);
     pick(effectDropdown("Specular"), "10%");
     tick(effectCheckbox("Fresnel"), true);
@@ -345,6 +409,7 @@ class PanelPreferencesRendererRaytracedIT {
     assertEquals(50, RendererDelegator.glossiness);
     assertFalse(RendererDelegator.shadows);
     assertTrue(RendererDelegator.raytracer_all_lights);
+    assertEquals(RendererDelegator.SPECKLE_SOLID, RendererDelegator.speckle);
     assertTrue(RendererDelegator.specular_enabled);
     assertEquals(100, RendererDelegator.specular);
     assertFalse(RendererDelegator.fresnel_enabled);
@@ -355,6 +420,7 @@ class PanelPreferencesRendererRaytracedIT {
     assertEquals("50%", effectDropdown("Glossiness").getSelectedItem());
     assertFalse(effectCheckbox("Shadows").getState());
     assertTrue(effectCheckbox("All lights in ray tracer").getState());
+    assertEquals("Solid", speckleDropdown().getSelectedItem());
     assertTrue(effectCheckbox("Specular").getState());
     assertTrue(effectDropdown("Specular").isVisible());
     assertEquals("100%", effectDropdown("Specular").getSelectedItem());

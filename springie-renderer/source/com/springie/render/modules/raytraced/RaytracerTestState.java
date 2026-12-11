@@ -43,7 +43,7 @@ final class RaytracerTestState {
 
   private boolean saved_simple_lighting;
 
-  private boolean saved_sparse_raytrace;
+  private int saved_speckle;
 
   private int saved_background;
 
@@ -54,7 +54,7 @@ final class RaytracerTestState {
     this.saved_colored = LightSource.colored_lighting;
     this.saved_coarse_to_fine = RendererDelegator.coarse_to_fine;
     this.saved_simple_lighting = RendererDelegator.simple_lighting;
-    this.saved_sparse_raytrace = RendererDelegator.sparse_raytrace;
+    this.saved_speckle = RendererDelegator.speckle;
     this.saved_background = RendererDelegator.color_background_number;
     this.saved_lights = new ArrayList<>();
     for (final Light light : LightSource.lights) {
@@ -76,7 +76,7 @@ final class RaytracerTestState {
     RendererDelegator.ambient_light_pct = 25;
     RendererDelegator.coarse_to_fine = 0;
     RendererDelegator.simple_lighting = false;
-    RendererDelegator.sparse_raytrace = false;
+    RendererDelegator.speckle = RendererDelegator.SPECKLE_SOLID;
     RendererDelegator.color_background_number = 0;
   }
 
@@ -85,7 +85,7 @@ final class RaytracerTestState {
     LightSource.colored_lighting = this.saved_colored;
     RendererDelegator.coarse_to_fine = this.saved_coarse_to_fine;
     RendererDelegator.simple_lighting = this.saved_simple_lighting;
-    RendererDelegator.sparse_raytrace = this.saved_sparse_raytrace;
+    RendererDelegator.speckle = this.saved_speckle;
     RendererDelegator.color_background_number = this.saved_background;
     LightSource.lights.clear();
     for (final Light light : this.saved_lights) {

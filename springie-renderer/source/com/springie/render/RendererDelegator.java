@@ -200,25 +200,36 @@ public final class RendererDelegator {
    * at 1/n resolution and nearest-neighbour upsampled on blit) and the
    * ray-traced renderer (one ray per n-by-n block). 1 is the default.
    *
-   * <p>It is also the granularity setting for the sparse ray-traced
-   * renderer (see sparse_raytrace): there it is the divisor for the
-   * traced fraction, plus one, instead of a block size, so 1x1 means
-   * 1 pixel in 2 and 2x2 means 1 pixel in 3.
+   * <p>It is also the granularity setting for the speckle option
+   * (see speckle): there it is the divisor for the traced fraction,
+   * plus one, instead of a block size, so 1x1 means 1 pixel in 2 and
+   * 2x2 means 1 pixel in 3.
    */
   public static int pixellation = 1;
 
+  /** Speckle off: trace every pixel (Tim, 2026-12-11). */
+  public static final int SPECKLE_SOLID = 0;
+
+  /** Speckle on: trace 1 pixel in (pixellation + 1). */
+  public static final int SPECKLE_SPARSE = 1;
+
+  /** Speckle on, half as dense again: 1 pixel in 2 * (pixellation + 1). */
+  public static final int SPECKLE_VERY_SPARSE = 2;
+
   /**
-   * Sparse ray tracing (Tim, 2026-12-10): the "Ray-traced (sparse)"
-   * renderer is the main ray tracer, except it traces only a fraction
+   * Speckle (Tim, 2026-12-11): the "Speckle" drop-down on the
+   * ray-traced renderers (quality and fast). Solid traces every pixel,
+   * as the quality renderer always did. Sparse traces only a fraction
    * of the pixels and leaves the rest as background, so the picture
    * is faster but fainter -- a speckle of lit dots instead of a solid
-   * image. Which pixels are traced is random, re-chosen every frame,
-   * so the speckle shimmers as the model animates. The fraction comes
-   * from the pixellation (granularity) setting: each pixel is traced
-   * with probability 1 / (pixellation + 1), so 1x1 traces 1 in 2,
-   * 2x2 traces 1 in 3, 3x3 traces 1 in 4, and so on.
+   * image. Very Sparse traces half as many again. Which pixels are
+   * traced is random, re-chosen every frame, so the speckle shimmers
+   * as the model animates. The fraction comes from the pixellation
+   * (granularity) setting: Sparse traces each pixel with probability
+   * 1 / (pixellation + 1), so 1x1 traces 1 in 2, 2x2 traces 1 in 3,
+   * 3x3 traces 1 in 4, and so on; Very Sparse halves that.
    */
-  public static boolean sparse_raytrace = false;
+  public static int speckle = SPECKLE_SOLID;
 
   static long time_last_ms;
 

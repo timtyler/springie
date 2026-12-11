@@ -14,15 +14,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Sparse ray tracing (RendererDelegator.sparse_raytrace, Tim,
- * 2026-12-10): the main ray tracer, except only a random fraction of
- * the pixels are traced and the rest stay background -- faster but
- * fainter, a speckle effect. The fraction comes from the pixellation
- * (granularity) setting: each pixel is traced with probability
- * 1 / (pixellation + 1), so 1x1 traces 1 in 2, 2x2 traces 1 in 3,
- * 3x3 traces 1 in 4, and so on.
- * The traced subset is re-chosen every frame, so the speckle
- * shimmers instead of sitting on a fixed grid.
+ * Speckle (RendererDelegator.speckle, Tim, 2026-12-11): the ray
+ * tracer, except only a random fraction of the pixels are traced and
+ * the rest stay background -- faster but fainter, a speckle effect.
+ * The fraction comes from the pixellation (granularity) setting:
+ * Sparse traces each pixel with probability 1 / (pixellation + 1),
+ * so 1x1 traces 1 in 2, 2x2 traces 1 in 3, 3x3 traces 1 in 4, and so
+ * on; Very Sparse halves that. Solid traces every pixel. The traced
+ * subset is re-chosen every frame, so the speckle shimmers instead
+ * of sitting on a fixed grid. Speckle applies to both ray-traced
+ * renderers (quality and fast lighting alike).
  */
 public class RaytracerSparseTest {
   private final RaytracerTestState state = new RaytracerTestState();
@@ -55,7 +56,9 @@ public class RaytracerSparseTest {
 
   private int saved_pixellation;
 
-  private boolean saved_sparse_raytrace;
+  private int saved_speckle;
+
+  private boolean saved_simple_lighting;
 
   private int saved_glossiness;
 
@@ -99,10 +102,12 @@ public class RaytracerSparseTest {
 
     this.saved_antialiasing = RendererDelegator.antialiasing;
     this.saved_pixellation = RendererDelegator.pixellation;
-    this.saved_sparse_raytrace = RendererDelegator.sparse_raytrace;
+    this.saved_speckle = RendererDelegator.speckle;
+    this.saved_simple_lighting = RendererDelegator.simple_lighting;
     RendererDelegator.antialiasing = 1;
     RendererDelegator.pixellation = 1;
-    RendererDelegator.sparse_raytrace = true;
+    RendererDelegator.speckle = RendererDelegator.SPECKLE_SPARSE;
+    RendererDelegator.simple_lighting = false;
   }
 
   @AfterEach
@@ -121,7 +126,8 @@ public class RaytracerSparseTest {
     RendererDelegator.specular = this.saved_specular;
     RendererDelegator.antialiasing = this.saved_antialiasing;
     RendererDelegator.pixellation = this.saved_pixellation;
-    RendererDelegator.sparse_raytrace = this.saved_sparse_raytrace;
+    RendererDelegator.speckle = this.saved_speckle;
+    RendererDelegator.simple_lighting = this.saved_simple_lighting;
     this.state.restore();
   }
 
@@ -136,20 +142,24 @@ public class RaytracerSparseTest {
     return new BVH(primitives);
   }
 
-  private int[] renderSparse(final int px, final int aa) {
+  private int[] renderSpeckle(final int px, final int aa, final int speckle) {
     RendererDelegator.pixellation = px;
     RendererDelegator.antialiasing = aa;
-    RendererDelegator.sparse_raytrace = true;
+    RendererDelegator.speckle = speckle;
     final int[] pixels = new int[SIZE * SIZE];
     Raytracer.renderTile(0, 0, SIZE, SIZE, new RayCamera(), sphereScene(),
         pixels);
     return pixels;
   }
 
+  private int[] renderSparse(final int px, final int aa) {
+    return renderSpeckle(px, aa, RendererDelegator.SPECKLE_SPARSE);
+  }
+
   private int[] renderPlain() {
     RendererDelegator.pixellation = 1;
     RendererDelegator.antialiasing = 1;
-    RendererDelegator.sparse_raytrace = false;
+    RendererDelegator.speckle = RendererDelegator.SPECKLE_SOLID;
     final int[] pixels = new int[SIZE * SIZE];
     Raytracer.renderTile(0, 0, SIZE, SIZE, new RayCamera(), sphereScene(),
         pixels);
@@ -233,6 +243,58 @@ public class RaytracerSparseTest {
   }
 
   @Test
+  public void verySparseTracesAboutOnePixelInFour() {
+    final int[] plain = renderPlain();
+    final int[] sparse = renderSpeckle(1, 1,
+        RendererDelegator.SPECKLE_VERY_SPARSE);
+    assertSubsetOfPlain(plain, sparse);
+
+    final int plain_hits = countNonBackground(plain);
+    final int sparse_hits = countNonBackground(sparse);
+    assertTrue(plain_hits > 0, "sphere scene should hit some pixels");
+    // ~11,000 hit pixels, so the binomial scatter around 1/4 is a
+    // few percent; these bounds are far wider than that.
+    assertTrue(sparse_hits > plain_hits / 12,
+        "very sparse painted too few pixels: " + sparse_hits + " of "
+            + plain_hits);
+    assertTrue(sparse_hits < plain_hits / 2,
+        "very sparse painted too many pixels: " + sparse_hits + " of "
+            + plain_hits);
+  }
+
+  @Test
+  public void solidTracesEveryPixel() {
+    // Solid is the old quality renderer exactly: the same pixels,
+    // the same shades, bit for bit.
+    final int[] plain = renderPlain();
+    final int[] solid = renderSpeckle(1, 1, RendererDelegator.SPECKLE_SOLID);
+    assertEquals(plain.length, solid.length);
+    for (int i = 0; i < plain.length; i++) {
+      assertEquals(plain[i], solid[i], "solid differed at " + i);
+    }
+  }
+
+  @Test
+  public void sparseAppliesInFastModeToo() {
+    // Speckle is orthogonal to the lighting path: the fast renderer
+    // speckles just like the quality one.
+    RendererDelegator.simple_lighting = true;
+    final int[] plain = renderPlain();
+    final int[] sparse = renderSparse(1, 1);
+    RendererDelegator.simple_lighting = false;
+    assertSubsetOfPlain(plain, sparse);
+    final int plain_hits = countNonBackground(plain);
+    final int sparse_hits = countNonBackground(sparse);
+    assertTrue(plain_hits > 0, "sphere scene should hit some pixels");
+    assertTrue(sparse_hits > plain_hits / 6,
+        "sparse painted too few pixels: " + sparse_hits + " of "
+            + plain_hits);
+    assertTrue(sparse_hits < plain_hits * 3 / 4,
+        "sparse painted too many pixels: " + sparse_hits + " of "
+            + plain_hits);
+  }
+
+  @Test
   public void sparseIsFainterThanTheFullTrace() {
     final int plain_hits = countNonBackground(renderPlain());
     final int sparse_hits = countNonBackground(renderSparse(2, 1));
@@ -271,7 +333,7 @@ public class RaytracerSparseTest {
 
     RendererDelegator.pixellation = 1;
     RendererDelegator.antialiasing = 1;
-    RendererDelegator.sparse_raytrace = true;
+    RendererDelegator.speckle = RendererDelegator.SPECKLE_SPARSE;
     // Tile overlapping the sphere (centre 140,100, radius ~60).
     final int tile_x = 100;
     final int tile_y = 60;
@@ -301,7 +363,7 @@ public class RaytracerSparseTest {
   public void hitStatsCoverOnlyPaintedPixels() {
     RendererDelegator.pixellation = 1;
     RendererDelegator.antialiasing = 1;
-    RendererDelegator.sparse_raytrace = true;
+    RendererDelegator.speckle = RendererDelegator.SPECKLE_SPARSE;
     final int[] pixels = new int[SIZE * SIZE];
     final Raytracer.HitStats stats = new Raytracer.HitStats();
     Raytracer.renderTile(0, 0, SIZE, SIZE, new RayCamera(), sphereScene(),
