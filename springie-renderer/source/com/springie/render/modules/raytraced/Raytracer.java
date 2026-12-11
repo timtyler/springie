@@ -289,6 +289,15 @@ final class Raytracer {
     // anti-aliasing on the sub-pixel rays spread across the whole
     // block, resolving each coarse pixel.
     final int px = RendererDelegator.pixellation;
+    if (RendererDelegator.sparse_raytrace) {
+      // Sparse mode (Tim, 2026-12-10): the main ray tracer, but only
+      // a fraction of the pixels are traced -- the rest stay
+      // background, so the picture is faster but fainter. Bypasses
+      // coarse-to-fine and pixellation replication entirely.
+      renderTileSparse(x0, y0, width, height, camera, bvh, rings,
+          pixels, stats, scenic, background_rgb, aa);
+      return;
+    }
     if (RendererDelegator.coarse_to_fine <= 0) {
       // Coarse-to-fine "Off": trace every pixel (or pixellation
       // block) exactly, with no block fills. Without this branch Off
@@ -1289,6 +1298,125 @@ final class Raytracer {
           for (int x = x0_px; x < x1_px; x++) {
             pixels[y * width + x] = rgb;
           }
+        }
+      }
+    }
+  }
+
+  /**
+   * Sparse tile rendering (Tim, 2026-12-10): the main ray tracer, but
+   * only a random fraction of the pixels are traced; the rest keep
+   * the background, so the model shows as a speckle of lit dots --
+   * faster, because most rays are never cast, and fainter, because
+   * most of the model never gets painted. Each pixel is traced with
+   * probability 1 / step^2, where the step is the pixellation
+   * (granularity) setting, floored at 2: at the default 1x1 that is
+   * 1 pixel in 4, at 3x3 it is 1 in 9. The choice is re-rolled every
+   * tile render, so the speckle shimmers from frame to frame instead
+   * of sitting on a fixed grid. Unlike pixellation, a traced shade is
+   * never replicated to its neighbours. With anti-aliasing on, the
+   * aa-by-aa sub-pixel rays spread across the one sampled pixel,
+   * exactly as in the per-pixel path.
+   */
+  private static void renderTileSparse(final int x0, final int y0, final int width,
+      final int height, final RayCamera camera, final BVH bvh, final RTRing[] rings,
+      final int[] pixels, final HitStats stats, final BufferedImage scenic,
+      final int background_rgb, final int aa) {
+    final Ray ray = new Ray();
+    final Hit hit = new Hit();
+    final int[] stack = new int[64];
+    final JitterRandom jitter = new JitterRandom();
+    final Ray shadow_ray = new Ray();
+    final Hit shadow_hit = new Hit();
+    // The stride comes from the pixellation (granularity) setting,
+    // floored at 2 so the default 1x1 still traces 1 pixel in 4.
+    final int step = Math.max(2, RendererDelegator.pixellation);
+    // Blank the tile with the background first: untraced pixels keep
+    // it. In debug mode ("Show rendering details") the pixels are
+    // pre-filled with dark red; don't overwrite, as in the
+    // coarse-to-fine path.
+    final boolean debug =
+        com.springie.render.modules.modern.RendererTileManager
+            .show_active_tiles;
+    if (!debug) {
+      if (scenic == null) {
+        java.util.Arrays.fill(pixels, 0xFF000000 | background_rgb);
+      } else {
+        int i = 0;
+        for (int y = 0; y < height; y++) {
+          for (int x = 0; x < width; x++) {
+            camera.makeRay(x0 + x, y0 + y, ray);
+            pixels[i++] = backgroundAt(scenic, background_rgb, ray,
+                x0 + x, y0 + y);
+          }
+        }
+      }
+    }
+    // One fresh random stream per tile render, so the traced subset
+    // is re-chosen every frame: the speckle shimmers instead of
+    // sitting still. (JUR is the house Random; seeded from nanoTime
+    // so two renders in the same millisecond still differ.)
+    final com.springie.utilities.random.JUR random =
+        new com.springie.utilities.random.JUR(System.nanoTime());
+    final int odds = step * step;
+    final int samples = aa * aa;
+    for (int y = 0; y < height; y++) {
+      final int sy = y0 + y;
+      for (int x = 0; x < width; x++) {
+        final int sx = x0 + x;
+        // Trace this pixel with probability 1 / step^2; the rest
+        // keep the background fill.
+        if (random.nextInt(odds) != 0) {
+          continue;
+        }
+        final int idx = y * width + x;
+        if (aa <= 1) {
+          camera.makeRay(sx, sy, ray);
+          hit.reset();
+          if (intersectScene(ray, hit, bvh, rings, stack)) {
+            pixels[idx] = shade(ray, hit, bvh, stack, shadow_ray,
+                shadow_hit, jitter);
+            if (stats != null) {
+              stats.add(x, y);
+            }
+          }
+          // Else a miss: the background fill stands.
+        } else {
+          long r = 0;
+          long g = 0;
+          long b = 0;
+          boolean hit_any = false;
+          // Seeded per pixel, so a render is deterministic run to run
+          // and independent of tile boundaries.
+          jitter.setSeed(sx * 73856093L ^ sy * 19349663L ^ 0x9E3779B9L);
+          for (int sy2 = 0; sy2 < aa; sy2++) {
+            for (int sx2 = 0; sx2 < aa; sx2++) {
+              final double sub_x = sx + (sx2 + jitter.nextDouble()) / aa;
+              final double sub_y = sy + (sy2 + jitter.nextDouble()) / aa;
+              camera.makeRay(sub_x, sub_y, ray);
+              hit.reset();
+              final int sample_rgb;
+              if (intersectScene(ray, hit, bvh, rings, stack)) {
+                sample_rgb = shade(ray, hit, bvh, stack, shadow_ray,
+                    shadow_hit, jitter);
+                hit_any = true;
+              } else {
+                sample_rgb = backgroundAt(scenic, background_rgb, ray,
+                    (int) Math.round(sub_x), (int) Math.round(sub_y));
+              }
+              r += (sample_rgb >> 16) & 0xFF;
+              g += (sample_rgb >> 8) & 0xFF;
+              b += sample_rgb & 0xFF;
+            }
+          }
+          if (hit_any) {
+            pixels[idx] = 0xFF000000 | (int) (r / samples) << 16
+                | (int) (g / samples) << 8 | (int) (b / samples);
+            if (stats != null) {
+              stats.add(x, y);
+            }
+          }
+          // Else every sub-ray missed: the background fill stands.
         }
       }
     }

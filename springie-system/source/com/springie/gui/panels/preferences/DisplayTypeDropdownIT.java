@@ -6,6 +6,7 @@ import com.springie.gui.GuiTestSupport;
 import com.springie.render.RendererDelegator;
 import com.springie.render.modules.modern.ModularRendererNew;
 import com.springie.render.modules.original.ModularRendererOld;
+import com.springie.render.modules.raytraced.ModularRendererRaytraced;
 import java.awt.Choice;
 import java.awt.Component;
 import java.awt.Label;
@@ -22,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The Renderer: dropdown (the three renderer options) lives under the
+ * The Renderer: dropdown (the renderer options) lives under the
  * Renderer tab now, not at the top of the Display panel. It appears twice:
  * once at the top of the shared Renderer tab (polygon and ray-traced
  * renderers) and once in the original renderer's own Renderer tab, so that
@@ -142,8 +143,8 @@ class DisplayTypeDropdownIT {
     assertNotNull(dropdown, "the Main sub-tab must hold a dropdown");
     assertTrue(hasDisplayTypeLabel(shared),
         "the Main sub-tab must label it 'Renderer:'");
-    assertEquals(4, dropdown.getItemCount(),
-        "the dropdown must offer the four renderers");
+    assertEquals(5, dropdown.getItemCount(),
+        "the dropdown must offer the five renderers");
 
     // It must be the first row of the tab, not buried below the options.
     final Component[] first = new Component[1];
@@ -160,8 +161,31 @@ class DisplayTypeDropdownIT {
     final Choice dropdown = originalTabDropdown();
     assertNotNull(dropdown,
         "the original renderer's Renderer tab must hold a dropdown");
-    assertEquals(4, dropdown.getItemCount(),
-        "the original tab's dropdown must offer the four renderers");
+    assertEquals(5, dropdown.getItemCount(),
+        "the original tab's dropdown must offer the five renderers");
+  }
+
+  @Test
+  void selectingSparseEnablesSparseRaytracing() throws Exception {
+    final Choice shared = sharedDropdown();
+
+    // Pick the sparse ray tracer from the shared tab's dropdown.
+    selectRenderer(shared, "sparse");
+    SwingUtilities.invokeAndWait(() -> {
+      assertTrue(RendererDelegator.renderer instanceof ModularRendererRaytraced,
+          "picking sparse must swap in the ray-traced renderer");
+      assertTrue(RendererDelegator.sparse_raytrace,
+          "picking sparse must turn on sparse ray tracing");
+    });
+
+    // And back to Polygon turns it off again.
+    selectRenderer(shared, "Polygon");
+    SwingUtilities.invokeAndWait(() -> {
+      assertTrue(RendererDelegator.renderer instanceof ModularRendererNew,
+          "picking Polygon must swap the polygon renderer back in");
+      assertTrue(!RendererDelegator.sparse_raytrace,
+          "leaving sparse must turn sparse ray tracing off");
+    });
   }
 
   @Test

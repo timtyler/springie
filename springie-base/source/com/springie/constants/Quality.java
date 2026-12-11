@@ -5,6 +5,7 @@ public interface Quality {
   int SOLID = 1;
   int RAYTRACED = 10;
   int RAYTRACED_FAST = 12;
+  int RAYTRACED_SPARSE = 13;
   int GPU = 11;
   int _QUALITY_1A = 2;
   int MULTIPLE = 3;

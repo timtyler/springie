@@ -191,8 +191,25 @@ public final class RendererDelegator {
    * anti-aliasing. Affects the modern tiled renderer (tiles are rendered
    * at 1/n resolution and nearest-neighbour upsampled on blit) and the
    * ray-traced renderer (one ray per n-by-n block). 1 is the default.
+   *
+   * <p>It is also the granularity setting for the sparse ray-traced
+   * renderer (see sparse_raytrace): there it is the stride between
+   * traced pixels instead of a block size, so 2x2 means 1 pixel in 4.
    */
   public static int pixellation = 1;
+
+  /**
+   * Sparse ray tracing (Tim, 2026-12-10): the "Ray-traced (sparse)"
+   * renderer is the main ray tracer, except it traces only a fraction
+   * of the pixels and leaves the rest as background, so the picture
+   * is faster but fainter -- a speckle of lit dots instead of a solid
+   * image. Which pixels are traced is random, re-chosen every frame,
+   * so the speckle shimmers as the model animates. The fraction comes
+   * from the pixellation (granularity) setting: each pixel is traced
+   * with probability 1 / max(2, pixellation)^2, so the default 1x1
+   * traces 1 pixel in 4, 3x3 traces 1 in 9, and so on.
+   */
+  public static boolean sparse_raytrace = false;
 
   static long time_last_ms;
 
