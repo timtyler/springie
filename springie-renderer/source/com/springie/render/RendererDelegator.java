@@ -194,7 +194,8 @@ public final class RendererDelegator {
    *
    * <p>It is also the granularity setting for the sparse ray-traced
    * renderer (see sparse_raytrace): there it is the divisor for the
-   * traced fraction instead of a block size, so 2x2 means 1 pixel in 2.
+   * traced fraction, plus one, instead of a block size, so 1x1 means
+   * 1 pixel in 2 and 2x2 means 1 pixel in 3.
    */
   public static int pixellation = 1;
 
@@ -206,8 +207,8 @@ public final class RendererDelegator {
    * image. Which pixels are traced is random, re-chosen every frame,
    * so the speckle shimmers as the model animates. The fraction comes
    * from the pixellation (granularity) setting: each pixel is traced
-   * with probability 1 / pixellation, so 1x1 traces every pixel,
-   * 2x2 traces 1 in 2, 3x3 traces 1 in 3, and so on.
+   * with probability 1 / (pixellation + 1), so 1x1 traces 1 in 2,
+   * 2x2 traces 1 in 3, 3x3 traces 1 in 4, and so on.
    */
   public static boolean sparse_raytrace = false;
 

@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the pixels are traced and the rest stay background -- faster but
  * fainter, a speckle effect. The fraction comes from the pixellation
  * (granularity) setting: each pixel is traced with probability
- * 1 / pixellation, so 1x1 traces every pixel, 2x2 traces 1 in 2,
- * 3x3 traces 1 in 3, and so on.
+ * 1 / (pixellation + 1), so 1x1 traces 1 in 2, 2x2 traces 1 in 3,
+ * 3x3 traces 1 in 4, and so on.
  * The traced subset is re-chosen every frame, so the speckle
  * shimmers instead of sitting on a fixed grid.
  */
@@ -188,23 +188,9 @@ public class RaytracerSparseTest {
   }
 
   @Test
-  public void pixellationOneTracesEveryPixel() {
+  public void pixellationOneTracesAboutOnePixelInTwo() {
     final int[] plain = renderPlain();
     final int[] sparse = renderSparse(1, 1);
-    assertSubsetOfPlain(plain, sparse);
-
-    final int plain_hits = countNonBackground(plain);
-    final int sparse_hits = countNonBackground(sparse);
-    assertTrue(plain_hits > 0, "sphere scene should hit some pixels");
-    // 1x1 means probability 1, so every hit pixel is painted.
-    assertEquals(plain_hits, sparse_hits,
-        "1x1 sparse should paint every hit pixel");
-  }
-
-  @Test
-  public void pixellationTwoTracesAboutOnePixelInTwo() {
-    final int[] plain = renderPlain();
-    final int[] sparse = renderSparse(2, 1);
     assertSubsetOfPlain(plain, sparse);
 
     final int plain_hits = countNonBackground(plain);
@@ -219,14 +205,28 @@ public class RaytracerSparseTest {
   }
 
   @Test
-  public void pixellationThreeTracesAboutOnePixelInThree() {
+  public void pixellationTwoTracesAboutOnePixelInThree() {
+    final int[] plain = renderPlain();
+    final int[] sparse = renderSparse(2, 1);
+    assertSubsetOfPlain(plain, sparse);
+
+    final int plain_hits = countNonBackground(plain);
+    final int sparse_hits = countNonBackground(sparse);
+    assertTrue(sparse_hits > plain_hits / 9,
+        "sparse painted too few pixels: " + sparse_hits + " of " + plain_hits);
+    assertTrue(sparse_hits < plain_hits / 2,
+        "sparse painted too many pixels: " + sparse_hits + " of " + plain_hits);
+  }
+
+  @Test
+  public void pixellationThreeTracesAboutOnePixelInFour() {
     final int[] plain = renderPlain();
     final int[] sparse = renderSparse(3, 1);
     assertSubsetOfPlain(plain, sparse);
 
     final int plain_hits = countNonBackground(plain);
     final int sparse_hits = countNonBackground(sparse);
-    assertTrue(sparse_hits > plain_hits / 9,
+    assertTrue(sparse_hits > plain_hits / 12,
         "sparse painted too few pixels: " + sparse_hits + " of " + plain_hits);
     assertTrue(sparse_hits < plain_hits / 2,
         "sparse painted too many pixels: " + sparse_hits + " of " + plain_hits);

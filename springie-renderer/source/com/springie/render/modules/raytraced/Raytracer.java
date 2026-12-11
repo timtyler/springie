@@ -1309,9 +1309,9 @@ final class Raytracer {
    * the background, so the model shows as a speckle of lit dots --
    * faster, because most rays are never cast, and fainter, because
    * most of the model never gets painted. Each pixel is traced with
-   * probability 1 / step, where the step is the pixellation
-   * (granularity) setting: at 1x1 that is every pixel, at 2x2 it is
-   * 1 pixel in 2, at 3x3 it is 1 in 3, and so on. The choice is re-rolled every
+   * probability 1 / (step + 1), where the step is the pixellation
+   * (granularity) setting: at 1x1 that is 1 pixel in 2, at 2x2 it is
+   * 1 in 3, at 3x3 it is 1 in 4, and so on. The choice is re-rolled every
    * tile render, so the speckle shimmers from frame to frame instead
    * of sitting on a fixed grid. Unlike pixellation, a traced shade is
    * never replicated to its neighbours. With anti-aliasing on, the
@@ -1329,7 +1329,9 @@ final class Raytracer {
     final Ray shadow_ray = new Ray();
     final Hit shadow_hit = new Hit();
     // The divisor comes from the pixellation (granularity) setting,
-    // 1 to 5: 1x1 traces every pixel, 2x2 traces 1 in 2, and so on.
+    // 1 to 5, plus one: 1x1 traces 1 in 2, 2x2 traces 1 in 3, and so on.
+    // (Plus one so the default 1x1 still speckles instead of tracing
+    // every pixel, which would look identical to the quality renderer.)
     final int step = Math.max(1, RendererDelegator.pixellation);
     // Blank the tile with the background first: untraced pixels keep
     // it. In debug mode ("Show rendering details") the pixels are
@@ -1358,13 +1360,13 @@ final class Raytracer {
     // so two renders in the same millisecond still differ.)
     final com.springie.utilities.random.JUR random =
         new com.springie.utilities.random.JUR(System.nanoTime());
-    final int odds = step;
+    final int odds = step + 1;
     final int samples = aa * aa;
     for (int y = 0; y < height; y++) {
       final int sy = y0 + y;
       for (int x = 0; x < width; x++) {
         final int sx = x0 + x;
-        // Trace this pixel with probability 1 / step; the rest
+        // Trace this pixel with probability 1 / (step + 1); the rest
         // keep the background fill.
         if (random.nextInt(odds) != 0) {
           continue;
