@@ -193,15 +193,15 @@ public class RaytracerOccupancyGridTest {
   }
 
   @Test
-  public void debugSkippedBlocksAreSolidDarkRed() {
-    // "Show rendering details": a grid-skipped block is zero rays, so
-    // it shows solid dark red -- no black perimeter dots from a probe
-    // that never ran.
+  public void debugSkippedBlocksAreSolidBlack() {
+    // "Show rendering details": a grid-skipped block is zero rays and
+    // shows solid black -- the black background Tim asked for in this
+    // mode (2026-12-13), not the old dark-red debug fill.
     RendererTileManager.show_active_tiles = true;
     final int[] pixels = render(sphereScene(),
         new OccupancyGrid(SIZE, SIZE));
     for (int i = 0; i < pixels.length; i++) {
-      assertEquals(0xFF800000, pixels[i], "pixel " + i);
+      assertEquals(0xFF000000, pixels[i], "pixel " + i);
     }
   }
 

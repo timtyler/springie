@@ -508,8 +508,10 @@ final class Raytracer {
     }
     // Blank the tile with the background. If there's no scenic texture,
     // a single fill is enough (no per-pixel rays). (Tim, 2026-10-03)
-    // In debug mode ("Show rendering details", Tim, 2026-10-04) the
-    // pixels are pre-filled with dark red; don't overwrite.
+    // In debug mode ("Show rendering details", Tim, 2026-10-04) skip
+    // the background fill: the pixel array starts zeroed, so untraced
+    // pixels stay black (Tim, 2026-12-13: black background in this
+    // mode; the red tile/content boxes are drawn elsewhere).
     final boolean debug =
         com.springie.render.modules.modern.RendererTileManager
             .show_active_tiles;
@@ -661,8 +663,9 @@ final class Raytracer {
       JitterRandom jitter, final int aa, final int px,
       final OccupancyGrid grid) {
     // Blank the tile with the background. In debug mode ("Show
-    // rendering details", Tim, 2026-10-04) the pixels are pre-filled
-    // with dark red (skipped and missed); don't overwrite.
+    // rendering details", Tim, 2026-10-04) skip the fill: the pixel
+    // array starts zeroed, so skipped/missed pixels stay black
+    // (Tim, 2026-12-13: black background in this mode).
     final boolean debug =
         com.springie.render.modules.modern.RendererTileManager
             .show_active_tiles;
@@ -723,7 +726,7 @@ final class Raytracer {
       final OccupancyGrid grid) {
     if (gridProvesEmpty(grid, x0, y0, qx0, qy0, qx1, qy1, px)) {
       // No element can touch this quadrant: zero rays. The background
-      // pre-fill stands (dark red in debug mode).
+      // pre-fill stands (black in debug mode, where no fill ran).
       fillGridSkipped(pixels, width, qx0, qy0, qx1, qy1, px);
       return;
     }
@@ -812,8 +815,9 @@ final class Raytracer {
       final OccupancyGrid grid) {
     if (gridProvesEmpty(grid, x0, y0, bx, by, x_end, y_end, px)) {
       // No element can touch this block: zero rays. The background
-      // pre-fill stands (dark red in debug mode) -- which is also what
-      // erases geometry that was here last frame, so the grid needs
+      // pre-fill stands (black in debug mode, where no fill ran) --
+      // which is also what erases geometry that was here last frame,
+      // so the grid needs
       // only the current frame's boxes.
       fillGridSkipped(pixels, width, bx, by, x_end, y_end, px);
       return;
@@ -1031,8 +1035,8 @@ final class Raytracer {
         return false;  // Hit a thin feature: subdivide.
       }
       // Truly background: in debug mode, mark the sampled positions
-      // with their traced result (black), leaving the interior dark red.
-      // (Tim, 2026-10-04: dark red must mean zero rays.)
+      // with their traced result; the unsampled interior is black too
+      // (Tim, 2026-12-13: black background in this mode).
       if (com.springie.render.modules.modern.RendererTileManager
           .show_active_tiles) {
         fillSkippedBackground(pixels, width, bx, by, x_end, y_end, px,
@@ -1210,10 +1214,11 @@ final class Raytracer {
   }
 
   /**
-   * Paints a grid-skipped block in debug mode: solid dark red, zero
-   * rays, no black perimeter dots -- the accurate picture of a block
-   * that was never traced. Outside debug mode the background pre-fill
-   * (flat or scenic) already stands and this does nothing.
+   * Paints a grid-skipped block in debug mode: solid black, zero
+   * rays -- the black background Tim asked for in "Show rendering
+   * details" (2026-12-13), with the red tile/content boxes drawn
+   * elsewhere. Outside debug mode the background pre-fill (flat or
+   * scenic) already stands and this does nothing.
    */
   private static void fillGridSkipped(final int[] pixels, final int width,
       final int bx, final int by, final int x_end, final int y_end,
@@ -1343,9 +1348,9 @@ final class Raytracer {
   /**
    * Fills a block's cells, replicating px-by-px (tile-relative). In debug
    * mode ("Show rendering details") sampled positions keep their real
-   * color and the rest go red (skipped and hit the model); skipped and
-   * missed shows dark red (the tile pre-fill). Otherwise all go the
-   * uniform shade. (Tim, 2026-10-03/04)
+   * color and the rest go red (skipped interior of a uniform-hit
+   * block); background blocks are black (see fillSkippedBackground).
+   * Otherwise all go the uniform shade. (Tim, 2026-10-03/04)
    */
   private static void fillBlock(final int[] pixels, final int width,
       final int bx, final int by, final int x_end, final int y_end,
@@ -1397,15 +1402,17 @@ final class Raytracer {
   /**
    * Fills a skipped background block in debug mode (Tim, 2026-10-04):
    * the sampled positions (corners, edge samples) show their actual
-   * traced result (black for misses), and the unsampled interior shows
-   * dark red. This gives an accurate picture: dark red means zero rays,
-   * black means traced and missed.
+   * traced result, and the unsampled interior is black -- the black
+   * background Tim asked for in "Show rendering details"
+   * (2026-12-13), replacing the old dark-red debug fill. The red
+   * tile/content boxes are drawn elsewhere and stay.
    */
   private static void fillSkippedBackground(final int[] pixels,
       final int width, final int bx, final int by, final int x_end,
       final int y_end, final int px, final BlockSamples samples) {
-    // Dark red for zero-ray tiles (Tim, 2026-10-05: was purple).
-    final int dark_red_rgb = 0xFF800000;
+    // Black background for zero-ray pixels (Tim, 2026-12-13: was
+    // dark red, and purple before that).
+    final int black_rgb = 0xFF000000;
     final int height = pixels.length / width;
     for (int cy = by; cy < y_end; cy++) {
       for (int cx = bx; cx < x_end; cx++) {
@@ -1415,8 +1422,8 @@ final class Raytracer {
           // Traced: show the actual result (black for background).
           rgb = samples.prim[si] == null ? 0xFF000000 : samples.rgb[si];
         } else {
-          // Not traced: dark red.
-          rgb = dark_red_rgb;
+          // Not traced: black background.
+          rgb = black_rgb;
         }
         final int x0_px = cx * px;
         final int y0_px = cy * px;
@@ -1464,9 +1471,9 @@ final class Raytracer {
     // traces 1 in 4, 2x2 traces 1 in 6, and so on.
     final int step = Math.max(1, RendererDelegator.pixellation);
     // Blank the tile with the background first: untraced pixels keep
-    // it. In debug mode ("Show rendering details") the pixels are
-    // pre-filled with dark red; don't overwrite, as in the
-    // coarse-to-fine path.
+    // it. In debug mode ("Show rendering details") skip the fill, as
+    // in the coarse-to-fine path: the pixel array starts zeroed, so
+    // untraced pixels stay black (Tim, 2026-12-13).
     final boolean debug =
         com.springie.render.modules.modern.RendererTileManager
             .show_active_tiles;
