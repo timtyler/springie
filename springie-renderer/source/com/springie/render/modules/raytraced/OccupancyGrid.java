@@ -95,6 +95,20 @@ final class OccupancyGrid {
     return false;
   }
 
+  /**
+   * True when the cell containing screen pixel (x, y) is marked.
+   * A pixel off-canvas sits in no cell, so it is unmarked: no
+   * element can paint there. The coarse-to-fine renderer vetoes a
+   * sample ray through an unmarked pixel outright -- marking is
+   * conservative, so that ray is a proved miss (Tim, 2026-12-13).
+   */
+  boolean isMarked(final int x, final int y) {
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) {
+      return false;
+    }
+    return this.marked[(y / CELL_SIZE) * this.cells_x + x / CELL_SIZE];
+  }
+
   /** How many cells are marked; for tests and diagnostics. */
   int markedCellCount() {
     return this.marked_count;

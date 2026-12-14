@@ -96,6 +96,25 @@ public class OccupancyGridTest {
   }
 
   @Test
+  public void pointQuerySeesOnlyItsOwnCell() {
+    // The per-point veto query: a pixel is marked only when its own
+    // cell is, however near a marked cell it sits.
+    final OccupancyGrid grid = new OccupancyGrid(128, 128);
+    grid.markBox(40, 40, 47, 47);
+    assertTrue(grid.isMarked(40, 40));
+    assertTrue(grid.isMarked(47, 47));
+    assertTrue(grid.isMarked(44, 44));
+    assertFalse(grid.isMarked(39, 44), "one pixel left is another cell");
+    assertFalse(grid.isMarked(48, 44), "one pixel right is another cell");
+    assertFalse(grid.isMarked(44, 39));
+    assertFalse(grid.isMarked(44, 48));
+    assertFalse(grid.isMarked(-1, 44), "off-canvas is unmarked");
+    assertFalse(grid.isMarked(44, -1));
+    assertFalse(grid.isMarked(128, 44));
+    assertFalse(grid.isMarked(44, 128));
+  }
+
+  @Test
   public void remarkingACellCountsOnce() {
     final OccupancyGrid grid = new OccupancyGrid(64, 64);
     grid.markBox(0, 0, 7, 7);

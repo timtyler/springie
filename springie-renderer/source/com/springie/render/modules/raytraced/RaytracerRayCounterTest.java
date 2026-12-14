@@ -192,6 +192,46 @@ public class RaytracerRayCounterTest {
   }
 
   @Test
+  public void vetoedSamplesFireNoRays() {
+    // Per-point grid veto (Tim, 2026-12-13): one marked 8x8 cell in
+    // an empty scene. Every sample point outside that cell is a
+    // proved miss and must not fire; the min-block traces inside it
+    // cover all 64 of its pixels exactly once (dedup), so the tile
+    // fires exactly 64 primary rays, all misses, all background.
+    RendererDelegator.coarse_to_fine = 32;
+    final OccupancyGrid grid = new OccupancyGrid(SIZE, SIZE);
+    grid.markBox(64, 64, 71, 71);
+    final int[] pixels = new int[SIZE * SIZE];
+    final Raytracer.HitStats stats = new Raytracer.HitStats();
+    Raytracer.renderTile(0, 0, SIZE, SIZE, new RayCamera(),
+        new BVH(new Primitive[0]), new RTRing[0], pixels, stats, grid);
+    assertEquals(64, stats.primary_rays,
+        "only the marked cell's pixels may fire rays");
+    assertEquals(0, stats.primary_hits);
+    for (int i = 0; i < pixels.length; i++) {
+      assertEquals(0xFF000000, pixels[i], "pixel " + i);
+    }
+  }
+
+  @Test
+  public void dedupTracesEachPointOnce() {
+    // Sample-cache dedup (Tim, 2026-12-13): coarse 4x4 blocks over
+    // an empty scene with every cell marked, so no block is skipped
+    // or vetoed and every all-miss block falls through to a full
+    // 16-cell trace. Without dedup each block would also retrace
+    // its 4 uniformity corners (20 rays per block); with it, each
+    // pixel point fires exactly once.
+    RendererDelegator.coarse_to_fine = 4;
+    final OccupancyGrid grid = new OccupancyGrid(SIZE, SIZE);
+    grid.markBox(0, 0, SIZE - 1, SIZE - 1);
+    final Raytracer.HitStats stats =
+        render(new BVH(new Primitive[0]), grid);
+    assertEquals((long) SIZE * SIZE, stats.primary_rays,
+        "each distinct sample point costs at most one ray per tile");
+    assertEquals(0, stats.primary_hits);
+  }
+
+  @Test
   public void shadowsSpawnCountedSecondaryRays() {
     final BVH bvh = sphereScene();
     final Raytracer.HitStats lit = render(bvh, null);

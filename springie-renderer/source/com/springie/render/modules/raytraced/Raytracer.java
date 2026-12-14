@@ -697,12 +697,16 @@ final class Raytracer {
     final int max_cs = Math.max(4, RendererDelegator.coarse_to_fine);
     // Min block: 4 cells when px=1, else 1 cell (Tim, 2026-10-04).
     final int min_cs = px > 1 ? 1 : 4;
+    // Per-tile sample cache (Tim, 2026-12-13): shared-edge samples,
+    // split corners and min-block traces revisit points; each
+    // distinct point costs at most one ray per tile.
+    final SampleCache cache = SampleCache.begin(cw, ch);
     for (int by = 0; by < ch; by += max_cs) {
       for (int bx = 0; bx < cw; bx += max_cs) {
         renderBlock(x0, y0, bx, by, Math.min(bx + max_cs, cw),
             Math.min(by + max_cs, ch), max_cs, min_cs, px, camera, bvh,
             rings, ray, hit, stack, shadow_ray, shadow_hit, jitter, pixels,
-            width, stats, null, grid);
+            width, stats, null, grid, cache);
       }
     }
   }
@@ -723,7 +727,7 @@ final class Raytracer {
       final int[] stack, final Ray shadow_ray, final Hit shadow_hit,
       final JitterRandom jitter, final int[] pixels, final int width,
       final HitStats stats, final BlockSamples parent,
-      final OccupancyGrid grid) {
+      final OccupancyGrid grid, final SampleCache cache) {
     if (gridProvesEmpty(grid, x0, y0, qx0, qy0, qx1, qy1, px)) {
       // No element can touch this quadrant: zero rays. The background
       // pre-fill stands (black in debug mode, where no fill ran).
@@ -748,10 +752,11 @@ final class Raytracer {
           child.rgb[child.n] = parent.rgb[qi];
           optimistic[child.n] = true;
         } else {
-          child.prim[child.n] = samplePrimitive(x0 + cx[i] * px,
-              y0 + cy[i] * px, camera, bvh, rings, ray, hit, stack, stats);
-          child.rgb[child.n] = child.prim[child.n] == null ? 0 : shade(
-              ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats);
+          final int index = sampleCell(cache, grid, x0, y0, cx[i],
+              cy[i], px, camera, bvh, rings, ray, hit, stack,
+              shadow_ray, shadow_hit, jitter, stats);
+          child.prim[child.n] = cache.primAt(index);
+          child.rgb[child.n] = cache.rgbAt(index);
         }
       }
       child.n++;
@@ -761,10 +766,11 @@ final class Raytracer {
       boolean verified = true;
       for (int i = 0; i < 4; i++) {
         if (optimistic[i]) {
-          final Primitive p = samplePrimitive(x0 + child.sx[i] * px,
-              y0 + child.sy[i] * px, camera, bvh, rings, ray, hit, stack, stats);
-          final int rgb = p == null ? 0 : shade(ray, hit, bvh, stack,
-              shadow_ray, shadow_hit, jitter, stats);
+          final int index = sampleCell(cache, grid, x0, y0,
+              child.sx[i], child.sy[i], px, camera, bvh, rings, ray,
+              hit, stack, shadow_ray, shadow_hit, jitter, stats);
+          final Primitive p = cache.primAt(index);
+          final int rgb = cache.rgbAt(index);
           // Must match the optimistically reused sample.
           if (p != child.prim[i] || !colorsMatch(rgb, child.rgb[i])) {
             verified = false;
@@ -780,7 +786,8 @@ final class Raytracer {
         }
         // All background: thin-cable check (Tim, 2026-10-04).
         if (!thinFeaturePossible(x0, y0, qx0, qy0, qx1, qy1, px,
-            camera, bvh, rings, ray, hit, stack, child, grid, stats)) {
+            camera, bvh, rings, ray, hit, stack, child, grid, stats,
+            cache, shadow_ray, shadow_hit, jitter)) {
           // Truly background: in debug mode, mark sampled positions
           // with their traced result (Tim, 2026-10-04).
           if (com.springie.render.modules.modern.RendererTileManager
@@ -797,7 +804,7 @@ final class Raytracer {
     // render, reusing traces.
     renderBlock(x0, y0, qx0, qy0, qx1, qy1, cs, min_cs, px, camera, bvh,
         rings, ray, hit, stack, shadow_ray, shadow_hit, jitter, pixels,
-        width, stats, child, grid);
+        width, stats, child, grid, cache);
   }
 
   /**
@@ -812,7 +819,7 @@ final class Raytracer {
       final int[] stack, final Ray shadow_ray, final Hit shadow_hit,
       final JitterRandom jitter, final int[] pixels, final int width,
       final HitStats stats, final BlockSamples inherited,
-      final OccupancyGrid grid) {
+      final OccupancyGrid grid, final SampleCache cache) {
     if (gridProvesEmpty(grid, x0, y0, bx, by, x_end, y_end, px)) {
       // No element can touch this block: zero rays. The background
       // pre-fill stands (black in debug mode, where no fill ran) --
@@ -825,7 +832,7 @@ final class Raytracer {
     final BlockSamples samples = new BlockSamples();
     if (cs > min_cs && blockUniform(x0, y0, bx, by, x_end, y_end, px,
         camera, bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-        jitter, pixels, width, stats, samples, inherited, grid)) {
+        jitter, pixels, width, stats, samples, inherited, grid, cache)) {
       return;
     }
     if ((cs == 32 || cs == 16 || cs == 8) && x_end - bx == cs
@@ -834,7 +841,7 @@ final class Raytracer {
       // Reuses the parent samples; only the cut edge's new corners traced.
       if (tryIntermediateSplit(x0, y0, bx, by, cs, px, camera, bvh, rings,
           ray, hit, stack, shadow_ray, shadow_hit, jitter, pixels, width,
-          stats, samples, min_cs, grid)) {
+          stats, samples, min_cs, grid, cache)) {
         return;
       }
     }
@@ -849,21 +856,21 @@ final class Raytracer {
       renderQuadrant(x0, y0, bx, by, Math.min(mx, x_end),
           Math.min(my, y_end), half, min_cs, px, camera, bvh, rings, ray,
           hit, stack, shadow_ray, shadow_hit, jitter, pixels, width,
-          stats, samples, grid);
+          stats, samples, grid, cache);
       if (mx < x_end) {
         renderQuadrant(x0, y0, mx, by, x_end, Math.min(my, y_end), half,
             min_cs, px, camera, bvh, rings, ray, hit, stack, shadow_ray,
-            shadow_hit, jitter, pixels, width, stats, samples, grid);
+            shadow_hit, jitter, pixels, width, stats, samples, grid, cache);
       }
       if (my < y_end) {
         renderQuadrant(x0, y0, bx, my, Math.min(mx, x_end), y_end, half,
             min_cs, px, camera, bvh, rings, ray, hit, stack, shadow_ray,
-            shadow_hit, jitter, pixels, width, stats, samples, grid);
+            shadow_hit, jitter, pixels, width, stats, samples, grid, cache);
       }
       if (mx < x_end && my < y_end) {
         renderQuadrant(x0, y0, mx, my, x_end, y_end, half, min_cs, px,
             camera, bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-            jitter, pixels, width, stats, samples, grid);
+            jitter, pixels, width, stats, samples, grid, cache);
       }
       return;
     }
@@ -871,20 +878,19 @@ final class Raytracer {
     final BlockSamples min_samples = new BlockSamples();
     if (blockUniform(x0, y0, bx, by, x_end, y_end, px, camera, bvh, rings,
         ray, hit, stack, shadow_ray, shadow_hit, jitter, pixels, width,
-        stats, min_samples, inherited, grid)) {
+        stats, min_samples, inherited, grid, cache)) {
       return;
     }
     for (int cy = by; cy < y_end; cy++) {
       for (int cx = bx; cx < x_end; cx++) {
-        // Cell (cx, cy) -> screen top-left for the ray, tile-relative for
-        // the pixels[] index. Then replicate px-by-px, clamped.
-        final int scr_x = x0 + cx * px;
-        final int scr_y = y0 + cy * px;
-        camera.makeRay(scr_x, scr_y, ray);
-        hit.reset();
-        if (intersectScene(ray, hit, bvh, rings, stack, stats)) {
-          final int rgb = shade(ray, hit, bvh, stack, shadow_ray,
-              shadow_hit, jitter, stats);
+        // Sample through the cache/grid veto (the uniformity test's
+        // corners are already cached, so they are not retraced),
+        // then replicate px-by-px, clamped to the tile.
+        final int index = sampleCell(cache, grid, x0, y0, cx, cy, px,
+            camera, bvh, rings, ray, hit, stack, shadow_ray,
+            shadow_hit, jitter, stats);
+        if (cache.primAt(index) != null) {
+          final int rgb = cache.rgbAt(index);
           final int x0_px = cx * px;
           final int y0_px = cy * px;
           final int x1_px = Math.min(x0_px + px, width);
@@ -899,6 +905,42 @@ final class Raytracer {
         // Else: background, already filled.
       }
     }
+  }
+
+  /**
+   * Samples one tile-local cell (cx, cy) through the per-tile cache
+   * and the occupancy-grid veto (Tim, 2026-12-13), returning the
+   * cache index of the result. A cached point costs no ray. A point
+   * whose screen pixel (the px-by-px block's top-left, where the
+   * ray goes) sits in an unmarked grid cell is a proved miss --
+   * marking is conservative for every primitive, selection rings
+   * included -- so the miss is synthesized and cached, no ray
+   * fired. Otherwise the ray is traced, shaded, and cached.
+   * Inherited/optimistic samples are deliberately not stored here:
+   * an optimistic sample holds a neighbouring point's result, and
+   * caching it under this cell would poison the cache.
+   */
+  private static int sampleCell(final SampleCache cache,
+      final OccupancyGrid grid, final int x0, final int y0,
+      final int cx, final int cy, final int px,
+      final RayCamera camera, final BVH bvh, final RTRing[] rings,
+      final Ray ray, final Hit hit, final int[] stack,
+      final Ray shadow_ray, final Hit shadow_hit,
+      final JitterRandom jitter, final HitStats stats) {
+    final int cached = cache.find(cx, cy);
+    if (cached >= 0) {
+      return cached;
+    }
+    final int sx = x0 + cx * px;
+    final int sy = y0 + cy * px;
+    if (grid != null && !grid.isMarked(sx, sy)) {
+      return cache.store(cx, cy, null, 0);
+    }
+    final Primitive prim = samplePrimitive(sx, sy, camera, bvh,
+        rings, ray, hit, stack, stats);
+    final int rgb = prim == null ? 0 : shade(ray, hit, bvh, stack,
+        shadow_ray, shadow_hit, jitter, stats);
+    return cache.store(cx, cy, prim, rgb);
   }
 
   /**
@@ -989,7 +1031,7 @@ final class Raytracer {
       final Ray shadow_ray, final Hit shadow_hit, final JitterRandom jitter,
       final int[] pixels, final int width, final HitStats stats,
       final BlockSamples samples, final BlockSamples inherited,
-      final OccupancyGrid grid) {
+      final OccupancyGrid grid, final SampleCache cache) {
     // Collect all sample points (in cell coordinates): 4 corners, plus 4
     // edge midpoints for 16x16. (Tim, 2026-10-04: extra samples go on the
     // edge, not center.)
@@ -1017,11 +1059,11 @@ final class Raytracer {
         samples.prim[i] = inherited.prim[pi];
         samples.rgb[i] = inherited.rgb[pi];
       } else {
-        // Cell -> screen: top-left of the px-by-px block.
-        samples.prim[i] = samplePrimitive(x0 + samples.sx[i] * px,
-            y0 + samples.sy[i] * px, camera, bvh, rings, ray, hit, stack, stats);
-        samples.rgb[i] = samples.prim[i] == null ? 0 : shade(ray, hit, bvh,
-            stack, shadow_ray, shadow_hit, jitter, stats);
+        final int index = sampleCell(cache, grid, x0, y0,
+            samples.sx[i], samples.sy[i], px, camera, bvh, rings,
+            ray, hit, stack, shadow_ray, shadow_hit, jitter, stats);
+        samples.prim[i] = cache.primAt(index);
+        samples.rgb[i] = cache.rgbAt(index);
       }
     }
     if (!samplesUniform(samples)) {
@@ -1031,7 +1073,8 @@ final class Raytracer {
       // All missed: background. Extra thin-cable check (Tim, 2026-10-04)
       // before allowing the fill.
       if (thinFeaturePossible(x0, y0, bx, by, x_end, y_end, px,
-          camera, bvh, rings, ray, hit, stack, samples, grid, stats)) {
+          camera, bvh, rings, ray, hit, stack, samples, grid, stats,
+          cache, shadow_ray, shadow_hit, jitter)) {
         return false;  // Hit a thin feature: subdivide.
       }
       // Truly background: in debug mode, mark the sampled positions
@@ -1068,7 +1111,8 @@ final class Raytracer {
       final Ray ray, final Hit hit, final int[] stack, final Ray shadow_ray,
       final Hit shadow_hit, final JitterRandom jitter, final int[] pixels,
       final int width, final HitStats stats, final BlockSamples parent,
-      final int min_cs, final OccupancyGrid grid) {
+      final int min_cs, final OccupancyGrid grid,
+      final SampleCache cache) {
     // Parent sample indices: 0=TL, 1=TR, 2=BL, 3=BR, 4=TM, 5=BM, 6=ML,
     // 7=MR (midpoints only for 16x16).
     final int half = cs / 2;
@@ -1120,12 +1164,11 @@ final class Raytracer {
           half_samples.prim[half_samples.n] = parent.prim[pi];
           half_samples.rgb[half_samples.n] = parent.rgb[pi];
         } else {
-          half_samples.prim[half_samples.n] = samplePrimitive(
-              x0 + cx[i] * px, y0 + cy[i] * px, camera, bvh, rings, ray,
-              hit, stack, stats);
-          half_samples.rgb[half_samples.n] =
-              half_samples.prim[half_samples.n] == null ? 0 : shade(ray,
-                  hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats);
+          final int index = sampleCell(cache, grid, x0, y0, cx[i],
+              cy[i], px, camera, bvh, rings, ray, hit, stack,
+              shadow_ray, shadow_hit, jitter, stats);
+          half_samples.prim[half_samples.n] = cache.primAt(index);
+          half_samples.rgb[half_samples.n] = cache.rgbAt(index);
         }
         half_samples.n++;
       }
@@ -1135,25 +1178,25 @@ final class Raytracer {
               stats);
         } else if (thinFeaturePossible(x0, y0, hx0, hy0, hx1, hy1,
             px, camera, bvh, rings, ray, hit, stack, half_samples,
-            grid, stats)) {
+            grid, stats, cache, shadow_ray, shadow_hit, jitter)) {
           // Thin cable in a background half: subdivide (Tim, 2026-10-04).
           final int child = cs / 2;
           if (horizontal) {
             final int mx = hx0 + half;
             renderBlock(x0, y0, hx0, hy0, mx, hy1, child, min_cs, px,
                 camera, bvh, rings, ray, hit, stack, shadow_ray,
-                shadow_hit, jitter, pixels, width, stats, half_samples, grid);
+                shadow_hit, jitter, pixels, width, stats, half_samples, grid, cache);
             renderBlock(x0, y0, mx, hy0, hx1, hy1, child, min_cs, px,
                 camera, bvh, rings, ray, hit, stack, shadow_ray,
-                shadow_hit, jitter, pixels, width, stats, half_samples, grid);
+                shadow_hit, jitter, pixels, width, stats, half_samples, grid, cache);
           } else {
             final int my = hy0 + half;
             renderBlock(x0, y0, hx0, hy0, hx1, my, child, min_cs, px,
                 camera, bvh, rings, ray, hit, stack, shadow_ray,
-                shadow_hit, jitter, pixels, width, stats, half_samples, grid);
+                shadow_hit, jitter, pixels, width, stats, half_samples, grid, cache);
             renderBlock(x0, y0, hx0, my, hx1, hy1, child, min_cs, px,
                 camera, bvh, rings, ray, hit, stack, shadow_ray,
-                shadow_hit, jitter, pixels, width, stats, half_samples, grid);
+                shadow_hit, jitter, pixels, width, stats, half_samples, grid, cache);
           }
         }
         // Else: truly background, already pre-filled.
@@ -1165,18 +1208,18 @@ final class Raytracer {
           final int mx = hx0 + half;
           renderBlock(x0, y0, hx0, hy0, mx, hy1, child, min_cs, px, camera,
               bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-              jitter, pixels, width, stats, half_samples, grid);
+              jitter, pixels, width, stats, half_samples, grid, cache);
           renderBlock(x0, y0, mx, hy0, hx1, hy1, child, min_cs, px, camera,
               bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-              jitter, pixels, width, stats, half_samples, grid);
+              jitter, pixels, width, stats, half_samples, grid, cache);
         } else {
           final int my = hy0 + half;
           renderBlock(x0, y0, hx0, hy0, hx1, my, child, min_cs, px, camera,
               bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-              jitter, pixels, width, stats, half_samples, grid);
+              jitter, pixels, width, stats, half_samples, grid, cache);
           renderBlock(x0, y0, hx0, my, hx1, hy1, child, min_cs, px, camera,
               bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-              jitter, pixels, width, stats, half_samples, grid);
+              jitter, pixels, width, stats, half_samples, grid, cache);
         }
       }
     }
@@ -1243,13 +1286,16 @@ final class Raytracer {
       final int px, final RayCamera camera, final BVH bvh,
       final RTRing[] rings, final Ray ray, final Hit hit,
       final int[] stack, final BlockSamples samples,
-      final OccupancyGrid grid, final HitStats stats) {
+      final OccupancyGrid grid, final HitStats stats,
+      final SampleCache cache, final Ray shadow_ray,
+      final Hit shadow_hit, final JitterRandom jitter) {
     if (grid != null) {
       return grid.anyMarked(x0 + bx * px, y0 + by * px,
           x0 + x_end * px - 1, y0 + y_end * px - 1);
     }
     return extraBackgroundSamplesHit(x0, y0, bx, by, x_end, y_end, px,
-        camera, bvh, rings, ray, hit, stack, samples, stats);
+        camera, bvh, rings, ray, hit, stack, samples, stats, cache,
+        shadow_ray, shadow_hit, jitter);
   }
 
   /**
@@ -1263,7 +1309,9 @@ final class Raytracer {
       final int y0, final int bx, final int by, final int x_end,
       final int y_end, final int px, final RayCamera camera, final BVH bvh,
       final RTRing[] rings, final Ray ray, final Hit hit, final int[] stack,
-      final BlockSamples samples, final HitStats stats) {
+      final BlockSamples samples, final HitStats stats,
+      final SampleCache cache, final Ray shadow_ray,
+      final Hit shadow_hit, final JitterRandom jitter) {
     final int cs = x_end - bx;
     if (cs < 4) {
       return false;
@@ -1277,26 +1325,33 @@ final class Raytracer {
       for (int i = 1; i * step < cs; i += 2) {
         final int q = bx + i * step;
         // Top edge (y=by) and bottom edge (y=y_end-1).
-        if (samples.find(q, by) < 0 && samplePrimitive(x0 + q * px,
-            y0 + by * px, camera, bvh, rings, ray, hit, stack, stats) != null) {
+        if (samples.find(q, by) < 0 && cache.primAt(sampleCell(cache,
+            null, x0, y0, q, by, px, camera, bvh, rings, ray, hit,
+            stack, shadow_ray, shadow_hit, jitter, stats)) != null) {
           return true;
         }
-        if (samples.find(q, y_end - 1) < 0 && samplePrimitive(
-            x0 + q * px, y0 + (y_end - 1) * px, camera, bvh, rings, ray,
-            hit, stack, stats) != null) {
+        if (samples.find(q, y_end - 1) < 0 && cache.primAt(
+            sampleCell(cache, null, x0, y0, q, y_end - 1, px, camera,
+                bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
+                jitter, stats)) != null) {
           return true;
         }
       }
-      for (int i = 1; i * step < cs; i += 2) {
+      // Left edge (x=bx) and right edge (x=x_end-1). The q bound is
+      // the block height, not cs: an edge block can be shorter than
+      // cs, and probing below it (as this once did) samples outside
+      // the block -- and outside the tile's sample cache.
+      for (int i = 1; i * step < y_end - by; i += 2) {
         final int q = by + i * step;
-        // Left edge (x=bx) and right edge (x=x_end-1).
-        if (samples.find(bx, q) < 0 && samplePrimitive(x0 + bx * px,
-            y0 + q * px, camera, bvh, rings, ray, hit, stack, stats) != null) {
+        if (samples.find(bx, q) < 0 && cache.primAt(sampleCell(cache,
+            null, x0, y0, bx, q, px, camera, bvh, rings, ray, hit,
+            stack, shadow_ray, shadow_hit, jitter, stats)) != null) {
           return true;
         }
-        if (samples.find(x_end - 1, q) < 0 && samplePrimitive(
-            x0 + (x_end - 1) * px, y0 + q * px, camera, bvh, rings, ray,
-            hit, stack, stats) != null) {
+        if (samples.find(x_end - 1, q) < 0 && cache.primAt(
+            sampleCell(cache, null, x0, y0, x_end - 1, q, px, camera,
+                bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
+                jitter, stats)) != null) {
           return true;
         }
       }
