@@ -154,7 +154,7 @@ class PreferencesResetIT {
           RendererTileManager.colour_modifier_filled);
       assertEquals(ColourModifier.darker,
           RendererTileManager.colour_modifier_wireframe);
-      assertEquals(5, ElementRendererLink.strut_divisions);
+      assertEquals(3, ElementRendererLink.strut_divisions);
       assertEquals(1, ElementRendererLink.cable_divisions);
       assertEquals(4, RendererDelegator.link_sides);
       assertEquals(50, RendererDelegator.glossiness);

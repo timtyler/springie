@@ -526,7 +526,7 @@ public class PanelPreferencesRendererModern {
     reflectTileSizeNumber();
 
     // Strut and cable divisions.
-    ElementRendererLink.strut_divisions = 5;
+    ElementRendererLink.strut_divisions = 3;
     this.scroll_bar_strut_divisions
         .setValue(ElementRendererLink.strut_divisions);
     reflectLabelStrutDivisions();
