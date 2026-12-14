@@ -40,7 +40,7 @@ public final class ElementRendererNode {
         array_x[point_count] = ix;
         array_y[point_count] = iy;
       }
-      if (isVisible(array_x, array_y)) {
+      if (base.always_visible || isVisible(array_x, array_y)) {
         int colour = node.clazz.colour;
 
         colour = DeepObjectColourCalculator.getColourOfDeepObject(colour,

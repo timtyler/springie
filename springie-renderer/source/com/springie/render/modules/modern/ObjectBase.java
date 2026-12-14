@@ -11,6 +11,9 @@ public class ObjectBase {
 
   Vector3D[] normals;
 
+  /** Skip the backface test: every face always renders (SimpleCircle). */
+  boolean always_visible;
+
 //  PolygonObject2D[] get(int x, int y, int z, int radius, int colour) {
 //    // int actual_radius = Coords.getInternalFromPixelCoords(radius);
 //    final int actual_radius = radius;

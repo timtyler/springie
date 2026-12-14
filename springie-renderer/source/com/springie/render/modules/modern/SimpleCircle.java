@@ -6,8 +6,10 @@ package com.springie.render.modules.modern;
  * A flat, viewer-facing circle for node rendering: a regular polygon
  * with enough sides to look round at node sizes. All corners sit on
  * the unit circle in the z = 0 plane, wound counter-clockwise like
- * SimpleHexagon, so the backface test keeps it: nodes render as
- * billboard discs.
+ * SimpleHexagon: nodes render as billboard discs. Always visible --
+ * it skips the backface test, whose first-three-points check flipped
+ * sign under integer rounding at small radii and made discs flicker
+ * out (Tim, 2026-12-13).
  */
 public class SimpleCircle extends ObjectBase {
   /** Sides in the polygon approximating the circle; tune for smoothness. */
@@ -23,5 +25,6 @@ public class SimpleCircle extends ObjectBase {
     }
     this.points = po;
     this.faces = new int[][] {face};
+    this.always_visible = true;
   }
 }
