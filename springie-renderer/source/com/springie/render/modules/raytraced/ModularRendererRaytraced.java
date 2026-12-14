@@ -51,13 +51,12 @@ import java.util.concurrent.ThreadFactory;
  * so pixels where geometry used to be are repainted too. A tile that
  * was empty last frame and is still empty is not re-traced at all: its
  * pixels are background, which cannot have changed, so a small model
- * on a big canvas fires no rays into the blank tiles, and no rays
- * into the blank areas of the tiles it does touch. Within a traced
- * rectangle every pixel still gets at least one ray -- there is no way
- * to know a pixel is blank without tracing it -- but a miss only
- * costs a handful of bounding-box tests against the BVH, never a
- * shading calculation. With shadows or the scenic background on, or
- * when the background colour changed, every tile re-renders in full.
+ * on a big canvas fires no rays into the blank tiles. Within a traced
+ * rectangle, coarse-to-fine fills uniform blocks from their corner
+ * samples, and the occupancy grid (the same element boxes marked into
+ * 8x8 screen cells) lets it skip blocks no element can touch with
+ * zero rays. With shadows or the scenic background on, or when the
+ * background colour changed, every tile re-renders in full.
  */
 public class ModularRendererRaytraced implements ModularRendererBase {
   private static final ExecutorService POOL = Executors.newFixedThreadPool(
@@ -165,6 +164,12 @@ public class ModularRendererRaytraced implements ModularRendererBase {
   // no geometry. A tile that was empty and is still empty is not
   // re-traced. Null until the first frame is started.
   private boolean[] tile_empty;
+
+  // The occupancy grid built by the last computeDirtyRects walk
+  // (Tim, 2026-12-13): which 8x8 screen cells any element's box
+  // touches. Null when the setting is off or the walk was degenerate;
+  // tile workers then trace exactly as before the grid existed.
+  private OccupancyGrid occupancy_grid;
 
   // Background colour the last frame was rendered with: recolouring the
   // background changes even empty tiles' pixels, so it forces every tile
@@ -557,6 +562,13 @@ public class ModularRendererRaytraced implements ModularRendererBase {
     final BVH bvh = new BVH(primitives);
     final RTRing[] rings = RayScene.selectionRings(manager,
         camera.getEyeX(), camera.getEyeY(), camera.getEyeZ());
+    // Captured for this frame's workers: the next frame's walk must
+    // not swap the grid under tiles still tracing. Passed even on
+    // global frames -- shadows only darken pixels a ray hits, and the
+    // scenic background is pre-filled before any block is skipped, so
+    // a proved-blank block is background either way.
+    final OccupancyGrid grid = RendererDelegator.raytracer_occupancy_grid
+        ? this.occupancy_grid : null;
 
     final Tile[] tiles = this.tiles;
     // Clear every tile's done flag before submitting any task: a fast
@@ -616,7 +628,7 @@ public class ModularRendererRaytraced implements ModularRendererBase {
       submitted++;
       POOL.execute(new Runnable() {
         public void run() {
-          renderTile(id, tiles, tile, camera, bvh, rings);
+          renderTile(id, tiles, tile, camera, bvh, rings, grid);
         }
       });
     }
@@ -630,7 +642,7 @@ public class ModularRendererRaytraced implements ModularRendererBase {
   }
 
   private void renderTile(final long id, final Tile[] tiles, final Tile tile, final RayCamera camera,
-      BVH bvh, final RTRing[] rings) {
+      BVH bvh, final RTRing[] rings, final OccupancyGrid grid) {
     if (RendererDelegator.renderer != this) {
       // The user switched to another renderer mid-frame: drop the tile
       // instead of burning CPU on an image nobody will display. Best
@@ -652,7 +664,7 @@ public class ModularRendererRaytraced implements ModularRendererBase {
     // inner border per tile (Tim, 2026-10-05), not a fill.
     final Raytracer.HitStats stats = new Raytracer.HitStats();
     Raytracer.renderTile(rx0, ry0, rw, rh, camera, bvh, rings, pixels,
-        stats);
+        stats, grid);
     if (id != this.frame_id) {
       // Superseded by a newer frame; drop the work.
       return;
@@ -725,6 +737,14 @@ public class ModularRendererRaytraced implements ModularRendererBase {
    * background-only. Returns null when an element's projection is
    * degenerate (behind the camera); the caller then re-traces
    * everything.
+   *
+   * <p>The same walk marks the occupancy grid (Tim, 2026-12-13) with
+   * the same boxes, so the coarse-to-fine renderer can skip blocks no
+   * element touches. The grid holds only the current frame's boxes:
+   * a skipped block keeps the tile's background pre-fill, which is
+   * what erases geometry that was there last frame. When the setting
+   * is off, or the walk returns null, the grid is null and tracing is
+   * exactly as before.
    */
   RectangleInt[] computeDirtyRects(final NodeManager manager) {
     final Tile[] tiles = this.tiles;
@@ -737,6 +757,11 @@ public class ModularRendererRaytraced implements ModularRendererBase {
       rects[i] = new RectangleInt(Integer.MAX_VALUE, Integer.MAX_VALUE,
           Integer.MIN_VALUE, Integer.MIN_VALUE);
     }
+    // Null until the walk completes: a degenerate return below leaves
+    // no grid, so workers fall back to the old perimeter probe.
+    this.occupancy_grid = null;
+    final OccupancyGrid grid = RendererDelegator.raytracer_occupancy_grid
+        ? new OccupancyGrid(width, height) : null;
 
     if (World.render_nodes) {
       final List<?> nodes = manager.element;
@@ -773,7 +798,7 @@ public class ModularRendererRaytraced implements ModularRendererBase {
             r = ring;
           }
         }
-        markTilesDirty(rects, tiles, nx, divisor, width, height,
+        markElementBox(rects, grid, tiles, nx, divisor, width, height,
             sx - r, sy - r, sx + r, sy + r);
       }
     }
@@ -800,8 +825,8 @@ public class ModularRendererRaytraced implements ModularRendererBase {
         // span marks length-squared tiles for a diagonal link instead of
         // length. (A one-node link renders nothing, so it marks nothing.)
         for (int s = 0; s + 1 < ends.length; s++) {
-          if (markLinkSpanDirty(rects, tiles, nx, divisor, width, height,
-              ends[s], ends[s + 1], radius)) {
+          if (markLinkSpanDirty(rects, grid, tiles, nx, divisor, width,
+              height, ends[s], ends[s + 1], radius)) {
             return null;
           }
         }
@@ -846,12 +871,18 @@ public class ModularRendererRaytraced implements ModularRendererBase {
             y1 = sy + 2;
           }
         }
-        markTilesDirty(rects, tiles, nx, divisor, width, height,
+        markElementBox(rects, grid, tiles, nx, divisor, width, height,
             x0, y0, x1, y1);
       }
     }
 
+    this.occupancy_grid = grid;
     return rects;
+  }
+
+  /** The grid the last completed walk built, or null; for tests. */
+  OccupancyGrid occupancyGrid() {
+    return this.occupancy_grid;
   }
 
   /**
@@ -898,8 +929,15 @@ public class ModularRendererRaytraced implements ModularRendererBase {
    * only shrinks or grows smoothly with depth. Returns true when the span
    * sits on or behind the eye plane (a degenerate view: the caller
    * re-traces everything).
+   *
+   * <p>The occupancy grid gets the same span split far finer (pieces of
+   * at most {@link #GRID_LINK_PIECE} pixels): a tile-sized piece's box
+   * would mark the whole triangle beside a diagonal cable, defeating
+   * the grid. The dirty-rectangle pieces are unchanged, so the union
+   * result is bit-for-bit what it was before the grid.
    */
-  private static boolean markLinkSpanDirty(final RectangleInt[] rects, final Tile[] tiles,
+  private static boolean markLinkSpanDirty(final RectangleInt[] rects,
+      final OccupancyGrid grid, final Tile[] tiles,
       int nx, final int divisor, final int width, final int height, final Node a, final Node b,
       double radius) {
     final int ax = a.pos.x;
@@ -938,7 +976,67 @@ public class ModularRendererRaytraced implements ModularRendererBase {
           Math.min(c0[0], c1[0]) - r, Math.min(c0[1], c1[1]) - r,
           Math.max(c0[0], c1[0]) + r, Math.max(c0[1], c1[1]) + r);
     }
+    if (grid != null) {
+      int grid_pieces =
+          (int) Math.ceil(Math.sqrt(dx * dx + dy * dy) / GRID_LINK_PIECE);
+      if (grid_pieces < 1) {
+        grid_pieces = 1;
+      }
+      for (int p = 0; p < grid_pieces; p++) {
+        final double t0 = (double) p / grid_pieces;
+        final double t1 = (double) (p + 1) / grid_pieces;
+        final long[] c0 = projectLinkPoint(ax, ay, az, bx, by, bz, t0,
+            radius);
+        if (c0 == null) {
+          return true;
+        }
+        final long[] c1 = projectLinkPoint(ax, ay, az, bx, by, bz, t1,
+            radius);
+        if (c1 == null) {
+          return true;
+        }
+        final long r = Math.max(c0[2], c1[2]);
+        markGridBox(grid, Math.min(c0[0], c1[0]) - r,
+            Math.min(c0[1], c1[1]) - r, Math.max(c0[0], c1[0]) + r,
+            Math.max(c0[1], c1[1]) + r);
+      }
+    }
     return false;
+  }
+
+  /** Longest link-span piece marked into the occupancy grid, in pixels. */
+  private static final int GRID_LINK_PIECE = 16;
+
+  /**
+   * Marks one element's screen box into both the tiles' dirty
+   * rectangles and the occupancy grid, so the two never disagree about
+   * where geometry can paint.
+   */
+  private static void markElementBox(final RectangleInt[] rects,
+      final OccupancyGrid grid, final Tile[] tiles, final int nx,
+      final int divisor, final int width, final int height,
+      final long x0, final long y0, final long x1, final long y1) {
+    markTilesDirty(rects, tiles, nx, divisor, width, height,
+        x0, y0, x1, y1);
+    if (grid != null) {
+      markGridBox(grid, x0, y0, x1, y1);
+    }
+  }
+
+  /**
+   * Marks a screen box into the occupancy grid, grown by the
+   * pixellation bleed exactly as markTilesDirty grows the dirty
+   * rectangles: at px > 1 one ray paints a whole px-by-px block, so
+   * painted pixels land up to px past the geometry's box.
+   */
+  private static void markGridBox(final OccupancyGrid grid,
+      final long x0, final long y0, final long x1, final long y1) {
+    final int px = RendererDelegator.pixellation;
+    if (px > 1) {
+      grid.markBox(x0 - px, y0 - px, x1 + px, y1 + px);
+    } else {
+      grid.markBox(x0, y0, x1, y1);
+    }
   }
 
   /**

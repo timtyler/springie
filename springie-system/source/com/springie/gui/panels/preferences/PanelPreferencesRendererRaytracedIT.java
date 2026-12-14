@@ -38,6 +38,8 @@ class PanelPreferencesRendererRaytracedIT {
 
   private boolean saved_raytracer_all_lights;
 
+  private boolean saved_raytracer_occupancy_grid;
+
   private int saved_speckle;
 
   private int saved_specular;
@@ -64,6 +66,8 @@ class PanelPreferencesRendererRaytracedIT {
     this.saved_glossiness_enabled = RendererDelegator.glossiness_enabled;
     this.saved_shadows = RendererDelegator.shadows;
     this.saved_raytracer_all_lights = RendererDelegator.raytracer_all_lights;
+    this.saved_raytracer_occupancy_grid =
+        RendererDelegator.raytracer_occupancy_grid;
     this.saved_speckle = RendererDelegator.speckle;
     this.saved_specular = RendererDelegator.specular;
     this.saved_specular_enabled = RendererDelegator.specular_enabled;
@@ -74,6 +78,7 @@ class PanelPreferencesRendererRaytracedIT {
     // singleton whose checkboxes retain polluted state).
     RendererDelegator.shadows = false;
     RendererDelegator.raytracer_all_lights = true;
+    RendererDelegator.raytracer_occupancy_grid = true;
     RendererDelegator.speckle = RendererDelegator.SPECKLE_SOLID;
     RendererDelegator.specular_enabled = true;
     RendererDelegator.specular = 100;
@@ -86,6 +91,10 @@ class PanelPreferencesRendererRaytracedIT {
         final Checkbox all_lights = effectCheckbox("All lights in ray tracer");
         if (all_lights != null) {
           all_lights.setState(true);
+        }
+        final Checkbox occupancy_grid = effectCheckbox("Occupancy grid");
+        if (occupancy_grid != null) {
+          occupancy_grid.setState(true);
         }
         final Choice speckle = speckleDropdown();
         if (speckle != null) {
@@ -107,6 +116,8 @@ class PanelPreferencesRendererRaytracedIT {
     RendererDelegator.glossiness_enabled = this.saved_glossiness_enabled;
     RendererDelegator.shadows = this.saved_shadows;
     RendererDelegator.raytracer_all_lights = this.saved_raytracer_all_lights;
+    RendererDelegator.raytracer_occupancy_grid =
+        this.saved_raytracer_occupancy_grid;
     RendererDelegator.speckle = this.saved_speckle;
     RendererDelegator.specular = this.saved_specular;
     RendererDelegator.specular_enabled = this.saved_specular_enabled;
@@ -304,6 +315,17 @@ class PanelPreferencesRendererRaytracedIT {
   }
 
   @Test
+  void occupancyGridCheckboxDefaultsOnAndDrivesTheRenderer()
+      throws Exception {
+    final Checkbox checkbox = effectCheckbox("Occupancy grid");
+    assertTrue(checkbox.getState(), "Occupancy grid must default to on");
+    tick(checkbox, false);
+    assertFalse(RendererDelegator.raytracer_occupancy_grid);
+    tick(checkbox, true);
+    assertTrue(RendererDelegator.raytracer_occupancy_grid);
+  }
+
+  @Test
   void speckleDefaultsSolidWithThreeOptions() {
     final Choice choice = speckleDropdown();
     assertEquals(3, choice.getItemCount(),
@@ -398,6 +420,7 @@ class PanelPreferencesRendererRaytracedIT {
     pick(effectDropdown("Glossiness"), "100%");
     tick(effectCheckbox("Shadows"), true);
     tick(effectCheckbox("All lights in ray tracer"), false);
+    tick(effectCheckbox("Occupancy grid"), false);
     pick(speckleDropdown(), "Very Sparse");
     tick(effectCheckbox("Specular"), false);
     pick(effectDropdown("Specular"), "10%");
@@ -409,6 +432,7 @@ class PanelPreferencesRendererRaytracedIT {
     assertEquals(50, RendererDelegator.glossiness);
     assertFalse(RendererDelegator.shadows);
     assertTrue(RendererDelegator.raytracer_all_lights);
+    assertTrue(RendererDelegator.raytracer_occupancy_grid);
     assertEquals(RendererDelegator.SPECKLE_SOLID, RendererDelegator.speckle);
     assertTrue(RendererDelegator.specular_enabled);
     assertEquals(100, RendererDelegator.specular);
@@ -420,6 +444,7 @@ class PanelPreferencesRendererRaytracedIT {
     assertEquals("50%", effectDropdown("Glossiness").getSelectedItem());
     assertFalse(effectCheckbox("Shadows").getState());
     assertTrue(effectCheckbox("All lights in ray tracer").getState());
+    assertTrue(effectCheckbox("Occupancy grid").getState());
     assertEquals("Solid", speckleDropdown().getSelectedItem());
     assertTrue(effectCheckbox("Specular").getState());
     assertTrue(effectDropdown("Specular").isVisible());

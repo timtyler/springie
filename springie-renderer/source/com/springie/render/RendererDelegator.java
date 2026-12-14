@@ -136,6 +136,17 @@ public final class RendererDelegator {
   public static boolean raytracer_all_lights = true;
 
   /**
+   * Occupancy grid in the ray tracer (Tim, 2026-12-13): when on
+   * (default), the coarse-to-fine renderer consults a screen-space
+   * grid of the elements' screen boxes and fires no rays into blocks
+   * no element can touch, instead of probing the whole perimeter of
+   * every all-miss block for thin cables. When off, the old perimeter
+   * probe runs exactly as before. The "Occupancy grid" checkbox is
+   * the off switch.
+   */
+  public static boolean raytracer_occupancy_grid = true;
+
+  /**
    * When true (default), the fast ray tracer uses the coarse-to-fine fill
    * algorithm (4x4 blocks, 4 corner rays; fill if uniform, else full trace).
    * (Tim, 2026-10-03)

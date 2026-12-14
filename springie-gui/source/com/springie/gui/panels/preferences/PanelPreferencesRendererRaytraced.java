@@ -34,6 +34,8 @@ public class PanelPreferencesRendererRaytraced {
 
   private Checkbox checkbox_all_lights;
 
+  private Checkbox checkbox_occupancy_grid;
+
   private Checkbox checkbox_reflections;
 
   private Checkbox checkbox_ambient_occlusion;
@@ -69,7 +71,7 @@ public class PanelPreferencesRendererRaytraced {
   private Panel gloss_fresnel_row;
 
   /**
-   * The seven effect rows, detached from {@link #panel} by
+   * The eight effect rows, detached from {@link #panel} by
    * {@link #takeEffectRows()}. The Renderer tab adds them directly to its
    * single layout (a GridLayout gives invisible components space, so they
    * are added and removed on renderer switch instead of shown/hidden).
@@ -83,6 +85,7 @@ public class PanelPreferencesRendererRaytraced {
   void makePanel() {
     this.panel.add(panelShadows());
     this.panel.add(panelAllLights());
+    this.panel.add(panelOccupancyGrid());
     this.panel.add(panelSpeckle());
     this.panel.add(panelReflections());
 
@@ -153,7 +156,7 @@ public class PanelPreferencesRendererRaytraced {
   }
 
   /**
-   * Detaches the seven effect rows from {@link #panel} and returns them.
+   * Detaches the eight effect rows from {@link #panel} and returns them.
    * The Renderer tab owns the single layout now; it adds and removes
    * these rows when the renderer is switched.
    */
@@ -298,6 +301,23 @@ public class PanelPreferencesRendererRaytraced {
     return panel;
   }
 
+  private Panel panelOccupancyGrid() {
+    final Panel panel = new Panel();
+
+    this.checkbox_occupancy_grid = new Checkbox("Occupancy grid",
+        RendererDelegator.raytracer_occupancy_grid);
+    this.checkbox_occupancy_grid.addItemListener(new ItemListener() {
+      public void itemStateChanged(final ItemEvent e) {
+        RendererDelegator.raytracer_occupancy_grid =
+            PanelPreferencesRendererRaytraced.this
+                .checkbox_occupancy_grid.getState();
+      }
+    });
+    panel.add(this.checkbox_occupancy_grid);
+
+    return panel;
+  }
+
   private Panel panelSpeckle() {
     final Panel panel = new Panel();
     panel.add(new Label("Speckle:"));
@@ -393,6 +413,8 @@ public class PanelPreferencesRendererRaytraced {
         parent.add(row);
       }
     }
+    // The all-lights, occupancy-grid and speckle rows stay in both
+    // modes: coarse-to-fine (and its grid) runs in quality mode too.
     // Coarse-to-fine toggle: only shown in fast mode (simple lighting).
     parent.remove(this.coarse_to_fine_row);
     if (simple) {
@@ -422,6 +444,9 @@ public class PanelPreferencesRendererRaytraced {
 
     RendererDelegator.raytracer_all_lights = true;
     this.checkbox_all_lights.setState(true);
+
+    RendererDelegator.raytracer_occupancy_grid = true;
+    this.checkbox_occupancy_grid.setState(true);
 
     RendererDelegator.speckle = RendererDelegator.SPECKLE_SOLID;
     this.choice_speckle.select("Solid");

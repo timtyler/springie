@@ -267,6 +267,21 @@ final class Raytracer {
   static void renderTile(final int x0, final int y0, final int width, final int height,
       RayCamera camera, final BVH bvh, final RTRing[] rings, final int[] pixels,
       HitStats stats) {
+    renderTile(x0, y0, width, height, camera, bvh, rings, pixels, stats,
+        null);
+  }
+
+  /**
+   * As above, with an occupancy grid (Tim, 2026-12-13): blocks no
+   * element's screen box touches are skipped with zero rays, and the
+   * thin-cable perimeter probe is replaced by a grid query. A null
+   * grid is the old behaviour exactly. Only the coarse-to-fine path
+   * consults the grid; speckle, pixellated and coarse-off tiles trace
+   * as before.
+   */
+  static void renderTile(final int x0, final int y0, final int width, final int height,
+      RayCamera camera, final BVH bvh, final RTRing[] rings, final int[] pixels,
+      HitStats stats, final OccupancyGrid grid) {
     // Position the RGB lights for the current viewport (Tim, 2026-10-03).
     updateLightPositions();
     final Ray ray = new Ray();
@@ -329,7 +344,7 @@ final class Raytracer {
         // Coarse-to-fine on the pixellated grid (Tim, 2026-10-04).
         renderTileCoarseToFine(x0, y0, width, height, camera, bvh, rings,
             pixels, stats, scenic, background_rgb, ray, hit, stack,
-            shadow_ray, shadow_hit, jitter, aa, px);
+            shadow_ray, shadow_hit, jitter, aa, px, grid);
       } else {
         renderTilePixellated(x0, y0, width, height, camera, bvh, rings,
             pixels, stats, scenic, background_rgb, px, aa);
@@ -339,12 +354,12 @@ final class Raytracer {
     if (aa <= 1) {
       renderTileCoarseToFine(x0, y0, width, height, camera, bvh, rings,
           pixels, stats, scenic, background_rgb, ray, hit, stack,
-          shadow_ray, shadow_hit, jitter, aa, px);
+          shadow_ray, shadow_hit, jitter, aa, px, grid);
       return;
     }
     renderTileCoarseToFine(x0, y0, width, height, camera, bvh, rings,
         pixels, stats, scenic, background_rgb, ray, hit, stack,
-        shadow_ray, shadow_hit, jitter, aa, px);
+        shadow_ray, shadow_hit, jitter, aa, px, grid);
   }
 
   /**
@@ -466,7 +481,7 @@ final class Raytracer {
       // Coarse-to-fine: only trace edges, fill interiors. (Tim, 2026-10-03)
       renderTileCoarseToFine(x0, y0, width, height, camera, bvh, rings,
           pixels, stats, scenic, background_rgb, ray, hit, stack,
-          shadow_ray, shadow_hit, jitter, aa, 1);
+          shadow_ray, shadow_hit, jitter, aa, 1, null);
       return;
     }
     // Blank the tile with the background. If there's no scenic texture,
@@ -621,7 +636,8 @@ final class Raytracer {
       int height, final RayCamera camera, final BVH bvh, final RTRing[] rings, final int[] pixels,
       HitStats stats, final BufferedImage scenic, final int background_rgb, final Ray ray,
       Hit hit, final int[] stack, final Ray shadow_ray, final Hit shadow_hit,
-      JitterRandom jitter, final int aa, final int px) {
+      JitterRandom jitter, final int aa, final int px,
+      final OccupancyGrid grid) {
     // Blank the tile with the background. In debug mode ("Show
     // rendering details", Tim, 2026-10-04) the pixels are pre-filled
     // with dark red (skipped and missed); don't overwrite.
@@ -661,7 +677,7 @@ final class Raytracer {
         renderBlock(x0, y0, bx, by, Math.min(bx + max_cs, cw),
             Math.min(by + max_cs, ch), max_cs, min_cs, px, camera, bvh,
             rings, ray, hit, stack, shadow_ray, shadow_hit, jitter, pixels,
-            width, stats, null);
+            width, stats, null, grid);
       }
     }
   }
@@ -681,7 +697,14 @@ final class Raytracer {
       final BVH bvh, final RTRing[] rings, final Ray ray, final Hit hit,
       final int[] stack, final Ray shadow_ray, final Hit shadow_hit,
       final JitterRandom jitter, final int[] pixels, final int width,
-      final HitStats stats, final BlockSamples parent) {
+      final HitStats stats, final BlockSamples parent,
+      final OccupancyGrid grid) {
+    if (gridProvesEmpty(grid, x0, y0, qx0, qy0, qx1, qy1, px)) {
+      // No element can touch this quadrant: zero rays. The background
+      // pre-fill stands (dark red in debug mode).
+      fillGridSkipped(pixels, width, qx0, qy0, qx1, qy1, px);
+      return;
+    }
     final BlockSamples child = new BlockSamples();
     final boolean[] optimistic = new boolean[4];
     final int[] cx = {qx0, qx1 - 1, qx0, qx1 - 1};
@@ -731,8 +754,8 @@ final class Raytracer {
           return;
         }
         // All background: thin-cable check (Tim, 2026-10-04).
-        if (!extraBackgroundSamplesHit(x0, y0, qx0, qy0, qx1, qy1, px,
-            camera, bvh, rings, ray, hit, stack, child)) {
+        if (!thinFeaturePossible(x0, y0, qx0, qy0, qx1, qy1, px,
+            camera, bvh, rings, ray, hit, stack, child, grid)) {
           // Truly background: in debug mode, mark sampled positions
           // with their traced result (Tim, 2026-10-04).
           if (com.springie.render.modules.modern.RendererTileManager
@@ -749,7 +772,7 @@ final class Raytracer {
     // render, reusing traces.
     renderBlock(x0, y0, qx0, qy0, qx1, qy1, cs, min_cs, px, camera, bvh,
         rings, ray, hit, stack, shadow_ray, shadow_hit, jitter, pixels,
-        width, stats, child);
+        width, stats, child, grid);
   }
 
   /**
@@ -763,11 +786,20 @@ final class Raytracer {
       final BVH bvh, final RTRing[] rings, final Ray ray, final Hit hit,
       final int[] stack, final Ray shadow_ray, final Hit shadow_hit,
       final JitterRandom jitter, final int[] pixels, final int width,
-      final HitStats stats, final BlockSamples inherited) {
+      final HitStats stats, final BlockSamples inherited,
+      final OccupancyGrid grid) {
+    if (gridProvesEmpty(grid, x0, y0, bx, by, x_end, y_end, px)) {
+      // No element can touch this block: zero rays. The background
+      // pre-fill stands (dark red in debug mode) -- which is also what
+      // erases geometry that was here last frame, so the grid needs
+      // only the current frame's boxes.
+      fillGridSkipped(pixels, width, bx, by, x_end, y_end, px);
+      return;
+    }
     final BlockSamples samples = new BlockSamples();
     if (cs > min_cs && blockUniform(x0, y0, bx, by, x_end, y_end, px,
         camera, bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-        jitter, pixels, width, stats, samples, inherited)) {
+        jitter, pixels, width, stats, samples, inherited, grid)) {
       return;
     }
     if ((cs == 32 || cs == 16 || cs == 8) && x_end - bx == cs
@@ -776,7 +808,7 @@ final class Raytracer {
       // Reuses the parent samples; only the cut edge's new corners traced.
       if (tryIntermediateSplit(x0, y0, bx, by, cs, px, camera, bvh, rings,
           ray, hit, stack, shadow_ray, shadow_hit, jitter, pixels, width,
-          stats, samples, min_cs)) {
+          stats, samples, min_cs, grid)) {
         return;
       }
     }
@@ -791,21 +823,21 @@ final class Raytracer {
       renderQuadrant(x0, y0, bx, by, Math.min(mx, x_end),
           Math.min(my, y_end), half, min_cs, px, camera, bvh, rings, ray,
           hit, stack, shadow_ray, shadow_hit, jitter, pixels, width,
-          stats, samples);
+          stats, samples, grid);
       if (mx < x_end) {
         renderQuadrant(x0, y0, mx, by, x_end, Math.min(my, y_end), half,
             min_cs, px, camera, bvh, rings, ray, hit, stack, shadow_ray,
-            shadow_hit, jitter, pixels, width, stats, samples);
+            shadow_hit, jitter, pixels, width, stats, samples, grid);
       }
       if (my < y_end) {
         renderQuadrant(x0, y0, bx, my, Math.min(mx, x_end), y_end, half,
             min_cs, px, camera, bvh, rings, ray, hit, stack, shadow_ray,
-            shadow_hit, jitter, pixels, width, stats, samples);
+            shadow_hit, jitter, pixels, width, stats, samples, grid);
       }
       if (mx < x_end && my < y_end) {
         renderQuadrant(x0, y0, mx, my, x_end, y_end, half, min_cs, px,
             camera, bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-            jitter, pixels, width, stats, samples);
+            jitter, pixels, width, stats, samples, grid);
       }
       return;
     }
@@ -813,7 +845,7 @@ final class Raytracer {
     final BlockSamples min_samples = new BlockSamples();
     if (blockUniform(x0, y0, bx, by, x_end, y_end, px, camera, bvh, rings,
         ray, hit, stack, shadow_ray, shadow_hit, jitter, pixels, width,
-        stats, min_samples, inherited)) {
+        stats, min_samples, inherited, grid)) {
       return;
     }
     for (int cy = by; cy < y_end; cy++) {
@@ -929,7 +961,8 @@ final class Raytracer {
       final RTRing[] rings, final Ray ray, final Hit hit, final int[] stack,
       final Ray shadow_ray, final Hit shadow_hit, final JitterRandom jitter,
       final int[] pixels, final int width, final HitStats stats,
-      final BlockSamples samples, final BlockSamples inherited) {
+      final BlockSamples samples, final BlockSamples inherited,
+      final OccupancyGrid grid) {
     // Collect all sample points (in cell coordinates): 4 corners, plus 4
     // edge midpoints for 16x16. (Tim, 2026-10-04: extra samples go on the
     // edge, not center.)
@@ -970,8 +1003,8 @@ final class Raytracer {
     if (!samplesSeenHit(samples)) {
       // All missed: background. Extra thin-cable check (Tim, 2026-10-04)
       // before allowing the fill.
-      if (extraBackgroundSamplesHit(x0, y0, bx, by, x_end, y_end, px,
-          camera, bvh, rings, ray, hit, stack, samples)) {
+      if (thinFeaturePossible(x0, y0, bx, by, x_end, y_end, px,
+          camera, bvh, rings, ray, hit, stack, samples, grid)) {
         return false;  // Hit a thin feature: subdivide.
       }
       // Truly background: in debug mode, mark the sampled positions
@@ -1008,7 +1041,7 @@ final class Raytracer {
       final Ray ray, final Hit hit, final int[] stack, final Ray shadow_ray,
       final Hit shadow_hit, final JitterRandom jitter, final int[] pixels,
       final int width, final HitStats stats, final BlockSamples parent,
-      final int min_cs) {
+      final int min_cs, final OccupancyGrid grid) {
     // Parent sample indices: 0=TL, 1=TR, 2=BL, 3=BR, 4=TM, 5=BM, 6=ML,
     // 7=MR (midpoints only for 16x16).
     final int half = cs / 2;
@@ -1042,6 +1075,11 @@ final class Raytracer {
       final int hy0 = halves[h][1];
       final int hx1 = halves[h][2];
       final int hy1 = halves[h][3];
+      if (gridProvesEmpty(grid, x0, y0, hx0, hy0, hx1, hy1, px)) {
+        // No element can touch this half: zero rays.
+        fillGridSkipped(pixels, width, hx0, hy0, hx1, hy1, px);
+        continue;
+      }
       final BlockSamples half_samples = new BlockSamples();
       // 4 corners: (hx0,hy0), (hx1-1,hy0), (hx0,hy1-1), (hx1-1,hy1-1).
       // Reuse parent samples where available; trace the rest.
@@ -1068,26 +1106,27 @@ final class Raytracer {
         if (samplesSeenHit(half_samples)) {
           fillBlock(pixels, width, hx0, hy0, hx1, hy1, px, half_samples,
               stats);
-        } else if (extraBackgroundSamplesHit(x0, y0, hx0, hy0, hx1, hy1,
-            px, camera, bvh, rings, ray, hit, stack, half_samples)) {
+        } else if (thinFeaturePossible(x0, y0, hx0, hy0, hx1, hy1,
+            px, camera, bvh, rings, ray, hit, stack, half_samples,
+            grid)) {
           // Thin cable in a background half: subdivide (Tim, 2026-10-04).
           final int child = cs / 2;
           if (horizontal) {
             final int mx = hx0 + half;
             renderBlock(x0, y0, hx0, hy0, mx, hy1, child, min_cs, px,
                 camera, bvh, rings, ray, hit, stack, shadow_ray,
-                shadow_hit, jitter, pixels, width, stats, half_samples);
+                shadow_hit, jitter, pixels, width, stats, half_samples, grid);
             renderBlock(x0, y0, mx, hy0, hx1, hy1, child, min_cs, px,
                 camera, bvh, rings, ray, hit, stack, shadow_ray,
-                shadow_hit, jitter, pixels, width, stats, half_samples);
+                shadow_hit, jitter, pixels, width, stats, half_samples, grid);
           } else {
             final int my = hy0 + half;
             renderBlock(x0, y0, hx0, hy0, hx1, my, child, min_cs, px,
                 camera, bvh, rings, ray, hit, stack, shadow_ray,
-                shadow_hit, jitter, pixels, width, stats, half_samples);
+                shadow_hit, jitter, pixels, width, stats, half_samples, grid);
             renderBlock(x0, y0, hx0, my, hx1, hy1, child, min_cs, px,
                 camera, bvh, rings, ray, hit, stack, shadow_ray,
-                shadow_hit, jitter, pixels, width, stats, half_samples);
+                shadow_hit, jitter, pixels, width, stats, half_samples, grid);
           }
         }
         // Else: truly background, already pre-filled.
@@ -1099,18 +1138,18 @@ final class Raytracer {
           final int mx = hx0 + half;
           renderBlock(x0, y0, hx0, hy0, mx, hy1, child, min_cs, px, camera,
               bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-              jitter, pixels, width, stats, half_samples);
+              jitter, pixels, width, stats, half_samples, grid);
           renderBlock(x0, y0, mx, hy0, hx1, hy1, child, min_cs, px, camera,
               bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-              jitter, pixels, width, stats, half_samples);
+              jitter, pixels, width, stats, half_samples, grid);
         } else {
           final int my = hy0 + half;
           renderBlock(x0, y0, hx0, hy0, hx1, my, child, min_cs, px, camera,
               bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-              jitter, pixels, width, stats, half_samples);
+              jitter, pixels, width, stats, half_samples, grid);
           renderBlock(x0, y0, hx0, my, hx1, hy1, child, min_cs, px, camera,
               bvh, rings, ray, hit, stack, shadow_ray, shadow_hit,
-              jitter, pixels, width, stats, half_samples);
+              jitter, pixels, width, stats, half_samples, grid);
         }
       }
     }
@@ -1133,6 +1172,56 @@ final class Raytracer {
       }
     }
     return v;
+  }
+
+  /**
+   * True when the occupancy grid proves no element can paint in the
+   * block (cell coordinates, tile-relative): its screen rectangle
+   * touches no marked cell. Always false without a grid.
+   */
+  private static boolean gridProvesEmpty(final OccupancyGrid grid,
+      final int x0, final int y0, final int bx, final int by,
+      final int x_end, final int y_end, final int px) {
+    return grid != null && !grid.anyMarked(x0 + bx * px, y0 + by * px,
+        x0 + x_end * px - 1, y0 + y_end * px - 1);
+  }
+
+  /**
+   * Paints a grid-skipped block in debug mode: solid dark red, zero
+   * rays, no black perimeter dots -- the accurate picture of a block
+   * that was never traced. Outside debug mode the background pre-fill
+   * (flat or scenic) already stands and this does nothing.
+   */
+  private static void fillGridSkipped(final int[] pixels, final int width,
+      final int bx, final int by, final int x_end, final int y_end,
+      final int px) {
+    if (com.springie.render.modules.modern.RendererTileManager
+        .show_active_tiles) {
+      fillSkippedBackground(pixels, width, bx, by, x_end, y_end, px,
+          new BlockSamples());
+    }
+  }
+
+  /**
+   * The all-miss verdict: could a thin feature still hide in this
+   * block, so the caller must subdivide? With an occupancy grid the
+   * grid answers -- marked means geometry may be here (including a
+   * cable wholly inside the block, which the perimeter probe missed),
+   * unmarked means proved blank. Without a grid, the old perimeter
+   * probe runs exactly as before.
+   */
+  private static boolean thinFeaturePossible(final int x0, final int y0,
+      final int bx, final int by, final int x_end, final int y_end,
+      final int px, final RayCamera camera, final BVH bvh,
+      final RTRing[] rings, final Ray ray, final Hit hit,
+      final int[] stack, final BlockSamples samples,
+      final OccupancyGrid grid) {
+    if (grid != null) {
+      return grid.anyMarked(x0 + bx * px, y0 + by * px,
+          x0 + x_end * px - 1, y0 + y_end * px - 1);
+    }
+    return extraBackgroundSamplesHit(x0, y0, bx, by, x_end, y_end, px,
+        camera, bvh, rings, ray, hit, stack, samples);
   }
 
   /**
