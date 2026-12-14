@@ -11,7 +11,6 @@ import com.springie.world.World;
 import java.awt.BorderLayout;
 import java.awt.Choice;
 import java.awt.FlowLayout;
-import java.awt.GridLayout;
 import java.awt.Label;
 import java.awt.Panel;
 import java.awt.event.ItemEvent;
@@ -42,6 +41,12 @@ public class PanelPreferencesDisplay {
   public Label label_fps_value;
 
   public Label label_rays_value;
+
+  // The "Rays per frame:" row, directly under the Renderer: dropdown
+  // in the shared Renderer tab's Main sub-tab. Only shown while a
+  // ray-traced renderer is selected (Tim, 2026-12-13); added and
+  // removed by setRaysRowVisible, like the other conditional rows.
+  private Panel panel_rays_row;
 
   public PanelPreferencesDisplay() {
     makePanel();
@@ -109,6 +114,11 @@ public class PanelPreferencesDisplay {
     // the Preferences tabs so it stays visible from any tab.)
     final Panel renderer_main = PreferencesPanels.panel_preferences_shared_show.panel_main;
     renderer_main.add(makeDisplayTypePanel(), 0);
+    // The rays row sits directly under the Renderer: dropdown, but
+    // only while a ray-traced mode is on (Tim, 2026-12-13), so it is
+    // built here and added/removed by setRaysRowVisible; the default
+    // Polygon renderer starts with it hidden.
+    this.panel_rays_row = makeRaysPanel();
     renderer_main.add(getAntiAliasingPanel(), 1);
     renderer_main.add(getPixellationPanel(), 2);
     renderer_main.add(getSkipFramesPanel(), 3);
@@ -260,36 +270,62 @@ public class PanelPreferencesDisplay {
   }
 
   /**
-   * Frames-per-second and rays-per-frame readouts. They live above
-   * the Preferences tabs (added by PanelPreferences), not inside
-   * the Renderer tab, so they stay visible while tuning settings
-   * on any tab. The rays row (Tim, 2026-12-13) shows primary rays
-   * per ray-traced frame and the miss percentage -- how much
-   * tracing is wasted on blank space -- and an em dash while a
-   * non-ray-traced renderer is running.
+   * Frames-per-second readout. It lives above the Preferences tabs
+   * (added by PanelPreferences), not inside the Renderer tab, so it
+   * stays visible while tuning settings on any tab.
    */
   public Panel getFpsPanel() {
-    final Panel panel_fps = new Panel(new GridLayout(2, 1));
-    final Panel panel_fps_row = new Panel();
-    panel_fps_row.add(new Label("Frames per second:", Label.RIGHT));
+    final Panel panel_fps = new Panel();
+    panel_fps.add(new Label("Frames per second:", Label.RIGHT));
     this.label_fps_value = new Label("X.XXXX", Label.LEFT);
-    panel_fps_row.add(this.label_fps_value);
-    panel_fps.add(panel_fps_row);
-    final Panel panel_rays_row = new Panel();
-    panel_rays_row.add(new Label("Rays per frame:", Label.RIGHT));
+    panel_fps.add(this.label_fps_value);
+    return panel_fps;
+  }
+
+  /**
+   * The rays-per-frame readout row (Tim, 2026-12-13): primary rays
+   * per ray-traced frame and the miss percentage -- how much
+   * tracing is wasted on blank space. It sits directly under the
+   * Renderer: dropdown in the shared Renderer tab's Main sub-tab,
+   * shown only while a ray-traced mode is on.
+   */
+  private Panel makeRaysPanel() {
+    final Panel panel = new Panel();
+    panel.add(new Label("Rays per frame:", Label.RIGHT));
     // Initial text reserves roughly the readout's width, so the row
     // does not clip when the first window publishes.
     this.label_rays_value = new Label(
-        "\u2014 (ray-traced only)      ", Label.LEFT);
-    panel_rays_row.add(this.label_rays_value);
-    panel_fps.add(panel_rays_row);
-    return panel_fps;
+        "\u2014                        ", Label.LEFT);
+    panel.add(this.label_rays_value);
+    return panel;
+  }
+
+  /**
+   * Shows or hides the rays row: it belongs under the Renderer:
+   * dropdown (index 1 of the Main sub-tab) only while a ray-traced
+   * renderer is selected. The value label keeps updating while
+   * hidden, so the readout is current when the row returns.
+   */
+  private void setRaysRowVisible(final boolean visible) {
+    if (this.panel_rays_row == null) {
+      return;
+    }
+    final Panel tab = PreferencesPanels.panel_preferences_shared_show.panel_main;
+    tab.remove(this.panel_rays_row);
+    if (visible) {
+      tab.add(this.panel_rays_row, 1);
+    }
+    tab.validate();
   }
 
   private void applyRendererType(final int value) {
     this.panel_main.removeAll();
     final boolean raytraced = value == Quality.RAYTRACED
         || value == Quality.RAYTRACED_FAST;
+    // The rays readout only means anything while ray-tracing. Toggle
+    // it before the other conditional rows: they restore themselves
+    // to fixed slots counted without the rays row present.
+    setRaysRowVisible(raytraced);
     // "Ray-traced (fast)" is the ray tracer with Simple lighting on.
     RendererDelegator.simple_lighting = value == Quality.RAYTRACED_FAST;
     PreferencesPanels.panel_preferences_renderer_raytraced.syncSimpleLighting();

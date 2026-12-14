@@ -156,6 +156,57 @@ class DisplayTypeDropdownIT {
         "the Renderer: row must sit at the top of the Renderer tab");
   }
 
+  /** Index of the "Rays per frame:" row in the Main sub-tab, or -1. */
+  private static int raysRowIndex() throws Exception {
+    final Panel shared = PreferencesPanels.panel_preferences_shared_show.panel_main;
+    final int[] index = { -1 };
+    SwingUtilities.invokeAndWait(() -> {
+      for (int i = 0; i < shared.getComponentCount(); i++) {
+        if (findLabel(shared.getComponent(i), "Rays per frame:")) {
+          index[0] = i;
+        }
+      }
+    });
+    return index[0];
+  }
+
+  @Test
+  void raysRowOnlyUnderRendererDropdownWhileRaytracing() throws Exception {
+    // Default Polygon (pinned in setUp): no rays row.
+    assertEquals(-1, raysRowIndex(),
+        "the rays row must be hidden for the Polygon renderer");
+
+    // Both ray-traced modes show it, directly under the Renderer: row.
+    final Choice shared = sharedDropdown();
+    selectRenderer(shared, "Ray-traced (quality)");
+    assertEquals(1, raysRowIndex(),
+        "the rays row must sit directly under the Renderer: dropdown");
+    selectRenderer(shared, "Ray-traced (fast)");
+    assertEquals(1, raysRowIndex(),
+        "the rays row must stay under the Renderer: dropdown in fast mode");
+
+    // Original hides it again, and it never appears in that tab.
+    selectRenderer(shared, "Original");
+    assertEquals(-1, raysRowIndex(),
+        "the rays row must be hidden for the Original renderer");
+    final boolean[] in_original = new boolean[1];
+    SwingUtilities.invokeAndWait(() -> {
+      in_original[0] = findLabel(
+          PreferencesPanels.panel_preferences_renderer_original
+              .panel_renderer_tab, "Rays per frame:");
+    });
+    assertTrue(!in_original[0],
+        "the rays row must not appear in the original renderer's tab");
+
+    // Reset preferences returns to Polygon and hides the row.
+    selectRenderer(shared, "Ray-traced (quality)");
+    assertEquals(1, raysRowIndex());
+    SwingUtilities.invokeAndWait(() ->
+        PreferencesPanels.panel_preferences_display.resetToDefaults());
+    assertEquals(-1, raysRowIndex(),
+        "Reset preferences must hide the rays row");
+  }
+
   @Test
   void originalRendererTabHasItsOwnDropdown() throws Exception {
     final Choice dropdown = originalTabDropdown();
