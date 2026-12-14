@@ -407,6 +407,8 @@ public class FrEnd extends Panel {
     void setBottomToolbarCheckbox(boolean state);
 
     void setFpsLabelText(String text);
+
+    void setRaysLabelText(String text);
   }
 
   /**
@@ -473,6 +475,10 @@ public class FrEnd extends Panel {
     @Override
     public void setFpsLabelText(final String text) {
     }
+
+    @Override
+    public void setRaysLabelText(final String text) {
+    }
   }
 
   public static PanelAllControls panel_controls_all = new PanelAllControls();
@@ -523,6 +529,11 @@ public class FrEnd extends Panel {
     RendererDelegator.fps_display = new java.util.function.Consumer<String>() {
       public void accept(final String fps) {
         preferencesProvider().setFpsLabelText(fps);
+      }
+    };
+    RendererDelegator.rays_display = new java.util.function.Consumer<String>() {
+      public void accept(final String rays) {
+        preferencesProvider().setRaysLabelText(rays);
       }
     };
     RendererDelegator.extension_updater = new Runnable() {

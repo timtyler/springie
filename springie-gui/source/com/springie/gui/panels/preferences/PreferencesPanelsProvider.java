@@ -7,7 +7,7 @@ import java.awt.Panel;
 
 /**
  * The FrEnd.PreferencesProvider implementation: hands the GUI the
- * Preferences tab's root panel and the three operations it performs
+ * Preferences tab's root panel and the operations it performs
  * on the panels, delegating to the shared instances on
  * PreferencesPanels. Discovered by FrEnd via ServiceLoader (see
  * META-INF/services), the way PresetObjectsProvider serves World.
@@ -37,6 +37,12 @@ public class PreferencesPanelsProvider implements FrEnd.PreferencesProvider {
   @Override
   public void setFpsLabelText(final String text) {
     PreferencesPanels.panel_preferences_display.label_fps_value
+        .setText(text);
+  }
+
+  @Override
+  public void setRaysLabelText(final String text) {
+    PreferencesPanels.panel_preferences_display.label_rays_value
         .setText(text);
   }
 }

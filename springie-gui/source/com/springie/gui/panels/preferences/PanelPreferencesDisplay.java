@@ -11,6 +11,7 @@ import com.springie.world.World;
 import java.awt.BorderLayout;
 import java.awt.Choice;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.awt.Label;
 import java.awt.Panel;
 import java.awt.event.ItemEvent;
@@ -39,6 +40,8 @@ public class PanelPreferencesDisplay {
   private TTChoice choose_pixellation;
 
   public Label label_fps_value;
+
+  public Label label_rays_value;
 
   public PanelPreferencesDisplay() {
     makePanel();
@@ -257,15 +260,29 @@ public class PanelPreferencesDisplay {
   }
 
   /**
-   * Frames-per-second readout. It lives above the Preferences tabs
-   * (added by PanelPreferences), not inside the Renderer tab, so it
-   * stays visible while tuning settings on any tab.
+   * Frames-per-second and rays-per-frame readouts. They live above
+   * the Preferences tabs (added by PanelPreferences), not inside
+   * the Renderer tab, so they stay visible while tuning settings
+   * on any tab. The rays row (Tim, 2026-12-13) shows primary rays
+   * per ray-traced frame and the miss percentage -- how much
+   * tracing is wasted on blank space -- and an em dash while a
+   * non-ray-traced renderer is running.
    */
   public Panel getFpsPanel() {
-    final Panel panel_fps = new Panel();
-    panel_fps.add(new Label("Frames per second:", Label.RIGHT));
+    final Panel panel_fps = new Panel(new GridLayout(2, 1));
+    final Panel panel_fps_row = new Panel();
+    panel_fps_row.add(new Label("Frames per second:", Label.RIGHT));
     this.label_fps_value = new Label("X.XXXX", Label.LEFT);
-    panel_fps.add(this.label_fps_value);
+    panel_fps_row.add(this.label_fps_value);
+    panel_fps.add(panel_fps_row);
+    final Panel panel_rays_row = new Panel();
+    panel_rays_row.add(new Label("Rays per frame:", Label.RIGHT));
+    // Initial text reserves roughly the readout's width, so the row
+    // does not clip when the first window publishes.
+    this.label_rays_value = new Label(
+        "\u2014 (ray-traced only)      ", Label.LEFT);
+    panel_rays_row.add(this.label_rays_value);
+    panel_fps.add(panel_rays_row);
     return panel_fps;
   }
 

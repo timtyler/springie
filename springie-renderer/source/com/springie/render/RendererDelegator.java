@@ -251,6 +251,23 @@ public final class RendererDelegator {
 
   static boolean fps_dirty;
 
+  // Ray counter (Tim, 2026-12-13): ray totals accumulated over the
+  // same window as the FPS readout, from ray-traced frames only
+  // (countRayFrame, called by the ray-traced renderer at publish).
+  // Polygon/original frames contribute no rays, so a window with no
+  // ray-traced frame publishes a placeholder, not a stale number.
+  static long ray_primary_total;
+
+  static long ray_hits_total;
+
+  static long ray_secondary_total;
+
+  static int ray_frame_count;
+
+  static String rays_string;
+
+  static boolean rays_dirty;
+
   public static void repaintAll() {
     if (renderer instanceof ModularRendererNew
         || renderer instanceof ModularRendererRaytraced) {
@@ -344,7 +361,7 @@ public final class RendererDelegator {
    * comes first. The label itself is updated on the paint path, so
    * this stays headless-safe for unit tests.
    */
-  public static void countRenderedFrame() {
+  public static synchronized void countRenderedFrame() {
     final long now = System.currentTimeMillis();
     if (frame_count == 0) {
       // Start the window at the first frame, not at class load.
@@ -358,7 +375,57 @@ public final class RendererDelegator {
       frame_count = 0;
       fps_string = "" + Math.round(fps);
       fps_dirty = true;
+      rays_string = formatRays();
+      rays_dirty = true;
+      ray_primary_total = 0;
+      ray_hits_total = 0;
+      ray_secondary_total = 0;
+      ray_frame_count = 0;
     }
+  }
+
+  /**
+   * Records one ray-traced frame's ray totals for the "Rays per
+   * frame" readout (Tim, 2026-12-13): primary rays, how many of
+   * them hit geometry, and secondary (shadow/AO/reflection) rays.
+   * Called by the ray-traced renderer at publish, on a tile worker
+   * thread, alongside countRenderedFrame(); the totals accumulate
+   * over the FPS window and the average is published on the paint
+   * path, exactly like the FPS readout.
+   */
+  public static synchronized void countRayFrame(final long primary_rays,
+      final long primary_hits, final long secondary_rays) {
+    ray_primary_total += primary_rays;
+    ray_hits_total += primary_hits;
+    ray_secondary_total += secondary_rays;
+    ray_frame_count++;
+  }
+
+  /**
+   * The window's rays-per-frame readout: average primary rays per
+   * ray-traced frame with the miss percentage -- the number that
+   * shows how much tracing is wasted on blank space -- plus
+   * secondary rays per frame when there are any. An em dash when
+   * the window held no ray-traced frame.
+   */
+  private static String formatRays() {
+    if (ray_frame_count == 0) {
+      return "\u2014";
+    }
+    final long primary = Math.round(
+        (double) ray_primary_total / ray_frame_count);
+    final long miss_pct = ray_primary_total == 0 ? 0
+        : Math.round(100.0D * (ray_primary_total - ray_hits_total)
+            / ray_primary_total);
+    String result = String.format(java.util.Locale.UK,
+        "%,d (%d%% miss)", primary, miss_pct);
+    final long secondary = Math.round(
+        (double) ray_secondary_total / ray_frame_count);
+    if (secondary > 0) {
+      result += String.format(java.util.Locale.UK,
+          " + %,d secondary", secondary);
+    }
+    return result;
   }
 
   /**
@@ -369,11 +436,20 @@ public final class RendererDelegator {
   /** Set by the GUI to display the FPS. */
   public static java.util.function.Consumer<String> fps_display;
 
+  /** Set by the GUI to display the rays-per-frame readout. */
+  public static java.util.function.Consumer<String> rays_display;
+
   static void refreshFpsLabel() {
     if (fps_dirty) {
       fps_dirty = false;
       if (fps_display != null) {
         fps_display.accept(fps_string);
+      }
+    }
+    if (rays_dirty) {
+      rays_dirty = false;
+      if (rays_display != null) {
+        rays_display.accept(rays_string);
       }
     }
   }

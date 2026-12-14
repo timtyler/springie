@@ -105,6 +105,14 @@ public class ModularRendererRaytraced implements ModularRendererBase {
     // done is set. Read only by the thread that observes every tile done.
     Raytracer.HitStats stats;
 
+    // Whether this tile is being re-traced by the current frame
+    // (Tim, 2026-12-13, ray counter): a skipped tile keeps its
+    // previous frame's stats for the overlay, so publishFrame must
+    // only sum the ray counts of tiles traced this frame, or retained
+    // tiles would be counted again every frame. Written by the
+    // thread starting the frame, before any task is submitted.
+    boolean traced_this_frame = true;
+
     // The last complete frame: the only thing repaint() ever draws. A
     // single volatile write publishes the whole snapshot atomically.
     volatile ShownTile shown;
@@ -588,6 +596,7 @@ public class ModularRendererRaytraced implements ModularRendererBase {
         dirty == null || global || this.tile_empty == null;
     int submitted = 0;
     for (int i = 0; i < tiles.length; i++) {
+      tiles[i].traced_this_frame = skip == null || !skip[i];
       if (skip == null || !skip[i]) {
         final Tile tile = tiles[i];
         final RectangleInt last = tile.last_dirty;
@@ -713,6 +722,9 @@ public class ModularRendererRaytraced implements ModularRendererBase {
    * done flag, so they are visible here.
    */
   static void publishFrame(final Tile[] tiles) {
+    long primary_rays = 0;
+    long primary_hits = 0;
+    long secondary_rays = 0;
     for (int i = 0; i < tiles.length; i++) {
       final Tile t = tiles[i];
       final Raytracer.HitStats s = t.stats;
@@ -723,8 +735,18 @@ public class ModularRendererRaytraced implements ModularRendererBase {
       t.shown = new ShownTile(t.image, t.rx0, t.ry0, active,
           active ? t.rx0 + s.min_x : 0, active ? t.ry0 + s.min_y : 0,
           active ? t.rx0 + s.max_x : 0, active ? t.ry0 + s.max_y : 0);
+      // Ray counter: only tiles traced this frame contribute -- a
+      // skipped tile's stats are last frame's, retained for the
+      // overlay, and counting them again would inflate the readout.
+      if (s != null && t.traced_this_frame) {
+        primary_rays += s.primary_rays;
+        primary_hits += s.primary_hits;
+        secondary_rays += s.secondary_rays;
+      }
     }
     // One completed frame, however many AWT paints it takes to display.
+    RendererDelegator.countRayFrame(primary_rays, primary_hits,
+        secondary_rays);
     RendererDelegator.countRenderedFrame();
   }
 

@@ -210,6 +210,18 @@ final class Raytracer {
   static final class HitStats {
     int hits;
 
+    // Ray counter (Tim, 2026-12-13): primary rays traced for this
+    // tile and how many hit geometry (misses = primary_rays -
+    // primary_hits), plus secondary rays (shadow, ambient occlusion
+    // and reflection) spawned while shading. Per-tile, summed by the
+    // renderer at publish; a few long increments per ray, no
+    // allocation and no synchronization in the per-ray path.
+    long primary_rays;
+
+    long primary_hits;
+
+    long secondary_rays;
+
     int min_x = Integer.MAX_VALUE;
 
     int min_y = Integer.MAX_VALUE;
@@ -254,11 +266,21 @@ final class Raytracer {
    * shared Hit keeps whichever is closer.
    */
   private static boolean intersectScene(final Ray ray, final Hit hit, final BVH bvh,
-      RTRing[] rings, final int[] stack) {
+      RTRing[] rings, final int[] stack, final HitStats stats) {
     boolean struck = bvh.intersect(ray, hit, stack);
     for (int i = 0; i < rings.length; i++) {
       if (rings[i].intersect(ray, hit)) {
         struck = true;
+      }
+    }
+    // The ray counter's choke point: every primary ray (coarse
+    // samples, min-block, pixellated, speckle, flood-fill seeds and
+    // AA sub-rays) passes through here exactly once. The selection
+    // rings above are tests along the same ray, not extra rays.
+    if (stats != null) {
+      stats.primary_rays++;
+      if (struck) {
+        stats.primary_hits++;
       }
     }
     return struck;
@@ -409,9 +431,9 @@ final class Raytracer {
       if (aa <= 1) {
         camera.makeRay(x0 + sx, y0 + sy, ray);
         hit.reset();
-        struck = intersectScene(ray, hit, bvh, rings, stack);
+        struck = intersectScene(ray, hit, bvh, rings, stack, stats);
         rgb = struck
-            ? shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter)
+            ? shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats)
             : pixels[idx];
       } else {
         long r = 0, g = 0, b = 0;
@@ -426,9 +448,9 @@ final class Raytracer {
                 y0 + sy + (sy2 + jitter.nextDouble()) / aa;
             camera.makeRay(sub_x, sub_y, ray);
             hit.reset();
-            if (intersectScene(ray, hit, bvh, rings, stack)) {
+            if (intersectScene(ray, hit, bvh, rings, stack, stats)) {
               final int sm =
-                  shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter);
+                  shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats);
               r += (sm >> 16) & 0xFF;
               g += (sm >> 8) & 0xFF;
               b += sm & 0xFF;
@@ -553,9 +575,9 @@ final class Raytracer {
       if (aa <= 1) {
         camera.makeRay(x0 + x, y0 + y, ray);
         hit.reset();
-        struck = intersectScene(ray, hit, bvh, rings, stack);
+        struck = intersectScene(ray, hit, bvh, rings, stack, stats);
         rgb = struck
-            ? shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter)
+            ? shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats)
             : pixels[idx]; // background, already filled
       } else {
         long r = 0;
@@ -571,9 +593,9 @@ final class Raytracer {
             camera.makeRay(sub_x, sub_y, ray);
             hit.reset();
             final int sample_rgb;
-            if (intersectScene(ray, hit, bvh, rings, stack)) {
+            if (intersectScene(ray, hit, bvh, rings, stack, stats)) {
               sample_rgb =
-                  shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter);
+                  shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats);
               hit_any = true;
             } else {
               sample_rgb = backgroundAt(scenic, background_rgb, ray,
@@ -724,9 +746,9 @@ final class Raytracer {
           optimistic[child.n] = true;
         } else {
           child.prim[child.n] = samplePrimitive(x0 + cx[i] * px,
-              y0 + cy[i] * px, camera, bvh, rings, ray, hit, stack);
+              y0 + cy[i] * px, camera, bvh, rings, ray, hit, stack, stats);
           child.rgb[child.n] = child.prim[child.n] == null ? 0 : shade(
-              ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter);
+              ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats);
         }
       }
       child.n++;
@@ -737,9 +759,9 @@ final class Raytracer {
       for (int i = 0; i < 4; i++) {
         if (optimistic[i]) {
           final Primitive p = samplePrimitive(x0 + child.sx[i] * px,
-              y0 + child.sy[i] * px, camera, bvh, rings, ray, hit, stack);
+              y0 + child.sy[i] * px, camera, bvh, rings, ray, hit, stack, stats);
           final int rgb = p == null ? 0 : shade(ray, hit, bvh, stack,
-              shadow_ray, shadow_hit, jitter);
+              shadow_ray, shadow_hit, jitter, stats);
           // Must match the optimistically reused sample.
           if (p != child.prim[i] || !colorsMatch(rgb, child.rgb[i])) {
             verified = false;
@@ -755,7 +777,7 @@ final class Raytracer {
         }
         // All background: thin-cable check (Tim, 2026-10-04).
         if (!thinFeaturePossible(x0, y0, qx0, qy0, qx1, qy1, px,
-            camera, bvh, rings, ray, hit, stack, child, grid)) {
+            camera, bvh, rings, ray, hit, stack, child, grid, stats)) {
           // Truly background: in debug mode, mark sampled positions
           // with their traced result (Tim, 2026-10-04).
           if (com.springie.render.modules.modern.RendererTileManager
@@ -856,9 +878,9 @@ final class Raytracer {
         final int scr_y = y0 + cy * px;
         camera.makeRay(scr_x, scr_y, ray);
         hit.reset();
-        if (intersectScene(ray, hit, bvh, rings, stack)) {
+        if (intersectScene(ray, hit, bvh, rings, stack, stats)) {
           final int rgb = shade(ray, hit, bvh, stack, shadow_ray,
-              shadow_hit, jitter);
+              shadow_hit, jitter, stats);
           final int x0_px = cx * px;
           final int y0_px = cy * px;
           final int x1_px = Math.min(x0_px + px, width);
@@ -881,10 +903,11 @@ final class Raytracer {
    */
   private static Primitive samplePrimitive(final int x, final int y,
       final RayCamera camera, final BVH bvh, final RTRing[] rings,
-      final Ray ray, final Hit hit, final int[] stack) {
+      final Ray ray, final Hit hit, final int[] stack,
+      final HitStats stats) {
     camera.makeRay(x, y, ray);
     hit.reset();
-    if (!intersectScene(ray, hit, bvh, rings, stack)) {
+    if (!intersectScene(ray, hit, bvh, rings, stack, stats)) {
       return null;
     }
     return hit.primitive;
@@ -992,9 +1015,9 @@ final class Raytracer {
       } else {
         // Cell -> screen: top-left of the px-by-px block.
         samples.prim[i] = samplePrimitive(x0 + samples.sx[i] * px,
-            y0 + samples.sy[i] * px, camera, bvh, rings, ray, hit, stack);
+            y0 + samples.sy[i] * px, camera, bvh, rings, ray, hit, stack, stats);
         samples.rgb[i] = samples.prim[i] == null ? 0 : shade(ray, hit, bvh,
-            stack, shadow_ray, shadow_hit, jitter);
+            stack, shadow_ray, shadow_hit, jitter, stats);
       }
     }
     if (!samplesUniform(samples)) {
@@ -1004,7 +1027,7 @@ final class Raytracer {
       // All missed: background. Extra thin-cable check (Tim, 2026-10-04)
       // before allowing the fill.
       if (thinFeaturePossible(x0, y0, bx, by, x_end, y_end, px,
-          camera, bvh, rings, ray, hit, stack, samples, grid)) {
+          camera, bvh, rings, ray, hit, stack, samples, grid, stats)) {
         return false;  // Hit a thin feature: subdivide.
       }
       // Truly background: in debug mode, mark the sampled positions
@@ -1095,10 +1118,10 @@ final class Raytracer {
         } else {
           half_samples.prim[half_samples.n] = samplePrimitive(
               x0 + cx[i] * px, y0 + cy[i] * px, camera, bvh, rings, ray,
-              hit, stack);
+              hit, stack, stats);
           half_samples.rgb[half_samples.n] =
               half_samples.prim[half_samples.n] == null ? 0 : shade(ray,
-                  hit, bvh, stack, shadow_ray, shadow_hit, jitter);
+                  hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats);
         }
         half_samples.n++;
       }
@@ -1108,7 +1131,7 @@ final class Raytracer {
               stats);
         } else if (thinFeaturePossible(x0, y0, hx0, hy0, hx1, hy1,
             px, camera, bvh, rings, ray, hit, stack, half_samples,
-            grid)) {
+            grid, stats)) {
           // Thin cable in a background half: subdivide (Tim, 2026-10-04).
           final int child = cs / 2;
           if (horizontal) {
@@ -1215,13 +1238,13 @@ final class Raytracer {
       final int px, final RayCamera camera, final BVH bvh,
       final RTRing[] rings, final Ray ray, final Hit hit,
       final int[] stack, final BlockSamples samples,
-      final OccupancyGrid grid) {
+      final OccupancyGrid grid, final HitStats stats) {
     if (grid != null) {
       return grid.anyMarked(x0 + bx * px, y0 + by * px,
           x0 + x_end * px - 1, y0 + y_end * px - 1);
     }
     return extraBackgroundSamplesHit(x0, y0, bx, by, x_end, y_end, px,
-        camera, bvh, rings, ray, hit, stack, samples);
+        camera, bvh, rings, ray, hit, stack, samples, stats);
   }
 
   /**
@@ -1235,7 +1258,7 @@ final class Raytracer {
       final int y0, final int bx, final int by, final int x_end,
       final int y_end, final int px, final RayCamera camera, final BVH bvh,
       final RTRing[] rings, final Ray ray, final Hit hit, final int[] stack,
-      final BlockSamples samples) {
+      final BlockSamples samples, final HitStats stats) {
     final int cs = x_end - bx;
     if (cs < 4) {
       return false;
@@ -1250,12 +1273,12 @@ final class Raytracer {
         final int q = bx + i * step;
         // Top edge (y=by) and bottom edge (y=y_end-1).
         if (samples.find(q, by) < 0 && samplePrimitive(x0 + q * px,
-            y0 + by * px, camera, bvh, rings, ray, hit, stack) != null) {
+            y0 + by * px, camera, bvh, rings, ray, hit, stack, stats) != null) {
           return true;
         }
         if (samples.find(q, y_end - 1) < 0 && samplePrimitive(
             x0 + q * px, y0 + (y_end - 1) * px, camera, bvh, rings, ray,
-            hit, stack) != null) {
+            hit, stack, stats) != null) {
           return true;
         }
       }
@@ -1263,12 +1286,12 @@ final class Raytracer {
         final int q = by + i * step;
         // Left edge (x=bx) and right edge (x=x_end-1).
         if (samples.find(bx, q) < 0 && samplePrimitive(x0 + bx * px,
-            y0 + q * px, camera, bvh, rings, ray, hit, stack) != null) {
+            y0 + q * px, camera, bvh, rings, ray, hit, stack, stats) != null) {
           return true;
         }
         if (samples.find(x_end - 1, q) < 0 && samplePrimitive(
             x0 + (x_end - 1) * px, y0 + q * px, camera, bvh, rings, ray,
-            hit, stack) != null) {
+            hit, stack, stats) != null) {
           return true;
         }
       }
@@ -1482,9 +1505,9 @@ final class Raytracer {
         if (aa <= 1) {
           camera.makeRay(sx, sy, ray);
           hit.reset();
-          if (intersectScene(ray, hit, bvh, rings, stack)) {
+          if (intersectScene(ray, hit, bvh, rings, stack, stats)) {
             pixels[idx] = shade(ray, hit, bvh, stack, shadow_ray,
-                shadow_hit, jitter);
+                shadow_hit, jitter, stats);
             if (stats != null) {
               stats.add(x, y);
             }
@@ -1505,9 +1528,9 @@ final class Raytracer {
               camera.makeRay(sub_x, sub_y, ray);
               hit.reset();
               final int sample_rgb;
-              if (intersectScene(ray, hit, bvh, rings, stack)) {
+              if (intersectScene(ray, hit, bvh, rings, stack, stats)) {
                 sample_rgb = shade(ray, hit, bvh, stack, shadow_ray,
-                    shadow_hit, jitter);
+                    shadow_hit, jitter, stats);
                 hit_any = true;
               } else {
                 sample_rgb = backgroundAt(scenic, background_rgb, ray,
@@ -1567,8 +1590,8 @@ final class Raytracer {
         if (aa <= 1) {
           camera.makeRay(bx, by, ray);
           hit.reset();
-          if (intersectScene(ray, hit, bvh, rings, stack)) {
-            rgb = shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter);
+          if (intersectScene(ray, hit, bvh, rings, stack, stats)) {
+            rgb = shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats);
             struck = true;
           } else {
             rgb = backgroundAt(scenic, background_rgb, ray, bx, by);
@@ -1589,8 +1612,8 @@ final class Raytracer {
               camera.makeRay(sub_x, sub_y, ray);
               hit.reset();
               final int sample_rgb;
-              if (intersectScene(ray, hit, bvh, rings, stack)) {
-                sample_rgb = shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter);
+              if (intersectScene(ray, hit, bvh, rings, stack, stats)) {
+                sample_rgb = shade(ray, hit, bvh, stack, shadow_ray, shadow_hit, jitter, stats);
                 hit_any = true;
               } else {
                 sample_rgb = backgroundAt(scenic, background_rgb, ray,
@@ -1658,7 +1681,8 @@ final class Raytracer {
    * way to new Color(packed), so they are preserved here too).
    */
   private static int shade(final Ray ray, final Hit hit, final BVH bvh, final int[] stack,
-      Ray shadow_ray, final Hit shadow_hit, final JitterRandom jitter) {
+      Ray shadow_ray, final Hit shadow_hit, final JitterRandom jitter,
+      final HitStats stats) {
     if (hit.primitive.isUnlit()) {
       // Overlay indicators like the selection ring: flat colour at
       // full strength from any angle, fogged for depth like the
@@ -1855,7 +1879,8 @@ final class Raytracer {
     if (RendererDelegator.shadows) {
       for (int li = 0; li < n_lights; li++) {
         light_shadow[li] = shadowFactor(ray, hit, bvh, stack, shadow_ray, shadow_hit,
-            lightPx(li), lightPy(li), lightPz(li), jitter, px, py, pz_light);
+            lightPx(li), lightPy(li), lightPz(li), jitter, px, py, pz_light,
+            stats);
         light_dot[li] *= light_shadow[li];
       }
     }
@@ -1886,6 +1911,9 @@ final class Raytracer {
         shadow_ray.oz = pz_light + hit.nz;
         shadow_ray.setDirection(dx, dy, dz);
         shadow_hit.reset();
+        if (stats != null) {
+          stats.secondary_rays++;
+        }
         // Only nearby geometry occludes (50000 fixed-point units).
         if (bvh.intersect(shadow_ray, shadow_hit, stack)
             && shadow_hit.t < 50000.0) {
@@ -1988,6 +2016,9 @@ final class Raytracer {
       shadow_ray.oz = pz_light + hit.nz;
       shadow_ray.setDirection(rx, ry, rz);
       shadow_hit.reset();
+      if (stats != null) {
+        stats.secondary_rays++;
+      }
       if (bvh.intersect(shadow_ray, shadow_hit, stack) && shadow_hit.primitive != null) {
         // Single bounce: flat base color of what we hit, fogged.
         final double rpx = shadow_ray.ox + shadow_ray.dx * shadow_hit.t;
@@ -2036,7 +2067,8 @@ final class Raytracer {
   private static double shadowFactor(final Ray ray, final Hit hit, final BVH bvh,
       final int[] stack, final Ray shadow_ray, final Hit shadow_hit,
       final double lightX, final double lightY, final double lightZ,
-      final JitterRandom jitter, final double px, final double py, final double pz) {
+      final JitterRandom jitter, final double px, final double py, final double pz,
+      final HitStats stats) {
     final int rays = RendererDelegator.soft_shadows ? 4 : 1;
     int unblocked = 0;
     for (int i = 0; i < rays; i++) {
@@ -2070,6 +2102,9 @@ final class Raytracer {
       shadow_ray.oz = pz + side * hit.nz;
       shadow_ray.setDirection(dx, dy, dz);
       shadow_hit.reset();
+      if (stats != null) {
+        stats.secondary_rays++;
+      }
       if (bvh.intersect(shadow_ray, shadow_hit, stack)) {
         // Blocked only if the occluder is closer than the light.
         if (shadow_hit.t >= dist_to_light) {
@@ -2083,7 +2118,8 @@ final class Raytracer {
   }
 
   private static boolean inShadow(final Ray ray, final Hit hit, final BVH bvh,
-      int[] stack, final Ray shadow_ray, final Hit shadow_hit) {
+      int[] stack, final Ray shadow_ray, final Hit shadow_hit,
+      final HitStats stats) {
     final double px = ray.ox + ray.dx * hit.t;
     final double py = ray.oy + ray.dy * hit.t;
     final double pz = ray.oz + ray.dz * hit.t;
@@ -2097,6 +2133,9 @@ final class Raytracer {
     shadow_ray.oz = pz + side * hit.nz;
     shadow_ray.setDirection(LIGHT_X, LIGHT_Y, LIGHT_Z);
     shadow_hit.reset();
+    if (stats != null) {
+      stats.secondary_rays++;
+    }
     return bvh.intersect(shadow_ray, shadow_hit, stack);
   }
 
