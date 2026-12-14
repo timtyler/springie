@@ -11,10 +11,12 @@ import com.springie.render.modules.modern.ElementRendererLink;
 import com.springie.render.modules.modern.ModularRendererNew;
 import com.springie.render.modules.modern.RendererTileManager;
 import com.springie.render.modules.modern.SimpleC60;
+import com.springie.render.modules.modern.SimpleCircle;
 import com.springie.render.modules.modern.SimpleCube;
 import com.springie.render.modules.modern.SimpleDodecahedron;
 import com.springie.render.modules.modern.SimpleHexagon;
 import com.springie.render.modules.modern.SimpleIcosahedron;
+import com.springie.render.modules.modern.SimpleOctagon;
 import com.springie.render.modules.modern.SimpleOctahedron;
 import com.springie.render.modules.modern.SimpleSquare;
 import com.springie.world.NewMessageManager;
@@ -383,6 +385,10 @@ public class PanelPreferencesRendererModern {
           ModularRendererNew.sphere_object = new SimpleSquare();
         } else if (val == 7) {
           ModularRendererNew.sphere_object = new SimpleHexagon();
+        } else if (val == 8) {
+          ModularRendererNew.sphere_object = new SimpleOctagon();
+        } else if (val == 9) {
+          ModularRendererNew.sphere_object = new SimpleCircle();
         }
         RendererDelegator.repaintAll();
       }
@@ -395,6 +401,8 @@ public class PanelPreferencesRendererModern {
     this.choose_polyhedron.add("Icosahedron", 5);
     this.choose_polyhedron.add("Square", 6);
     this.choose_polyhedron.add("Hexagon", 7);
+    this.choose_polyhedron.add("Octagon", 8);
+    this.choose_polyhedron.add("Circle", 9);
     this.choose_polyhedron.choice.select(this.choose_polyhedron.num_to_str(1));
     panel.add(this.choose_polyhedron.choice);
 

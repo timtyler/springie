@@ -6,10 +6,12 @@ import com.springie.gui.GuiTestSupport;
 import com.springie.gui.components.TabbedPanel;
 import com.springie.render.modules.modern.ModularRendererNew;
 import com.springie.render.modules.modern.SimpleC60;
+import com.springie.render.modules.modern.SimpleCircle;
 import com.springie.render.modules.modern.SimpleCube;
 import com.springie.render.modules.modern.SimpleDodecahedron;
 import com.springie.render.modules.modern.SimpleHexagon;
 import com.springie.render.modules.modern.SimpleIcosahedron;
+import com.springie.render.modules.modern.SimpleOctagon;
 import com.springie.render.modules.modern.SimpleOctahedron;
 import com.springie.render.modules.modern.SimpleSquare;
 import java.awt.Checkbox;
@@ -29,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The "Node polyhedron" dropdown on the modern renderer tab must offer
- * all seven shapes with C60 first and selected by default, and picking
+ * all nine shapes with C60 first and selected by default, and picking
  * one must install the matching renderer shape. The synthetic ItemEvent
  * stands in for the one the native peer delivers; the listener only
  * flips a repaint flag besides swapping the shape.
@@ -85,12 +87,12 @@ public class PanelPreferencesRendererModernIT {
   }
 
   @Test
-  void polyhedronDropdownOffersAllSevenShapes() {
+  void polyhedronDropdownOffersAllNineShapes() {
     final Choice choice = polyhedronDropdown();
     final String[] expected = {"C60", "Dodecahedron", "Octahedron", "Cube",
-        "Icosahedron", "Square", "Hexagon"};
+        "Icosahedron", "Square", "Hexagon", "Octagon", "Circle"};
     assertEquals(expected.length, choice.getItemCount(),
-        "the Node polyhedron dropdown must offer seven shapes");
+        "the Node polyhedron dropdown must offer nine shapes");
     for (int i = 0; i < expected.length; i++) {
       assertEquals(expected[i], choice.getItem(i),
           "dropdown entry " + i + " must be " + expected[i]);
@@ -109,10 +111,11 @@ public class PanelPreferencesRendererModernIT {
   void eachPolyhedronOptionInstallsItsRendererShape() {
     final Choice choice = polyhedronDropdown();
     final String[] items = {"C60", "Dodecahedron", "Octahedron", "Cube",
-        "Icosahedron", "Square", "Hexagon"};
+        "Icosahedron", "Square", "Hexagon", "Octagon", "Circle"};
     final Class<?>[] shapes = {SimpleC60.class, SimpleDodecahedron.class,
         SimpleOctahedron.class, SimpleCube.class, SimpleIcosahedron.class,
-        SimpleSquare.class, SimpleHexagon.class};
+        SimpleSquare.class, SimpleHexagon.class, SimpleOctagon.class,
+        SimpleCircle.class};
     for (int i = 0; i < items.length; i++) {
       pickPolyhedron(choice, items[i]);
       assertTrue(shapes[i].isInstance(ModularRendererNew.sphere_object),

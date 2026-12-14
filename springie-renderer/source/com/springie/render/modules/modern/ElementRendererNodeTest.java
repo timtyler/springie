@@ -12,9 +12,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The "Node polyhedron" dropdown offers C60, Dodecahedron, Octahedron,
- * Cube, Icosahedron, Square and Hexagon. Square and Hexagon are flat shapes in
- * the z = 0 plane, so they only render if their winding survives the
- * backface test in ElementRendererNode.isVisible. These tests pin that
+ * Cube, Icosahedron, Square, Hexagon, Octagon and Circle. Square,
+ * Hexagon, Octagon and Circle are flat shapes in the z = 0 plane, so
+ * they only render if their winding survives the backface test in
+ * ElementRendererNode.isVisible. These tests pin that
  * every offered polyhedron actually produces polygons.
  */
 class ElementRendererNodeTest {
@@ -61,6 +62,27 @@ class ElementRendererNodeTest {
   }
 
   @Test
+  void octagonSurvivesTheBackfaceTest() {
+    assertRenders("Octagon", new SimpleOctagon());
+  }
+
+  @Test
+  void circleSurvivesTheBackfaceTest() {
+    assertRenders("Circle", new SimpleCircle());
+  }
+
+  @Test
+  void circleHasOneVertexPerSide() {
+    final SimpleCircle circle = new SimpleCircle();
+    assertTrue(circle.points.length == SimpleCircle.SIDES,
+        "Circle must have " + SimpleCircle.SIDES + " vertices, had "
+            + circle.points.length);
+    assertTrue(circle.faces.length == 1
+        && circle.faces[0].length == SimpleCircle.SIDES,
+        "Circle must be one face with " + SimpleCircle.SIDES + " corners");
+  }
+
+  @Test
   void c60SurvivesTheBackfaceTest() {
     assertRenders("C60", new SimpleC60());
   }
@@ -96,6 +118,8 @@ class ElementRendererNodeTest {
     assertRenders("Icosahedron", new SimpleIcosahedron());
     assertRenders("Square", new SimpleSquare());
     assertRenders("Hexagon", new SimpleHexagon());
+    assertRenders("Octagon", new SimpleOctagon());
+    assertRenders("Circle", new SimpleCircle());
     assertRenders("C60", new SimpleC60());
   }
 }
